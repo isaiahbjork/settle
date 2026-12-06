@@ -162,14 +162,16 @@ export function matchDeposits(
   const firstPayout = expected[0]?.date ?? statement.start;
   for (const d of unmatchedDeposits) {
     if (businessDaysBetween(firstPayout, d.date) < window) continue; // could belong to a payout from before the data starts
+    // Several sources can share a descriptor (three Shopify stores all read SHOPIFY), so name every one it could be.
+    const from = books.sources.filter((s) => pattern.get(s.id)!.test(d.description));
     exceptions.push({
       kind: 'unmatched_deposit',
       severity: 'review',
-      source: books.sources.find((s) => pattern.get(s.id)!.test(d.description))!.id,
+      source: from[0]!.id,
       refs: [d.id],
       date: d.date,
       amount: d.amount,
-      message: `A ${formatUsd(d.amount)} deposit on ${d.date} ("${d.description}") looks like it came from a payment processor, but no payout in the data accounts for it.`,
+      message: `A ${formatUsd(d.amount)} deposit on ${d.date} ("${d.description}") looks like it came from ${from.length > 1 ? `a payment processor (it reads like ${from.map((s) => s.name).join(', ')})` : 'a payment processor'}, but no payout in the data accounts for it.`,
       action: "Find out what it is (a loan or cash advance, a payout from an account that isn't in books.yml, a reserve release) and book it by hand. Don't apply it to the clearing account.",
     });
   }

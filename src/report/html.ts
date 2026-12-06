@@ -23,6 +23,7 @@ const short = (date: string) => `${MONTHS[Number(date.slice(5, 7)) - 1]!.slice(0
 const usd = (c: number) => esc(formatUsd(c));
 /** Accounting style: negatives in parentheses, zero as a dash. */
 const acct = (c: number) => (c === 0 ? '<span class="zero">–</span>' : c < 0 ? `(${usd(-c)})` : usd(c));
+const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 export interface ReportInput {
   books: Books;
@@ -77,13 +78,13 @@ ${r.head ?? `<title>${esc(title)}</title>`}
     ${r.months?.length ? `<nav class="months">${r.months.map((m) => `<a href="${esc(m.href)}"${m.period === plan.period ? ' aria-current="page"' : ''}>${esc(monthName(m.period).split(' ')[0]!.slice(0, 3))}</a>`).join('')}</nav>` : ''}
   </div>
   <h1>${esc(monthName(plan.period))}: ${ok ? 'payouts, deposits and entries <em>tie out to the cent</em>.' : '<em class="bad">the tie-out found a difference</em>.'}</h1>
-  <p class="lede">${plan.entries.length} payouts from ${books.sources.length} accounts, ${plan.entries.length} journal entries through clearing, matched against ${plan.statement.lines} lines of the bank statement. ${action.length ? `<strong>${action.length} ${action.length === 1 ? 'thing needs' : 'things need'} a person</strong>; ${info.length} more are explained below.` : 'Nothing needs a person.'}</p>
+  <p class="lede">${plural(plan.entries.length, 'payout')} from ${plural(books.sources.length, 'account')}, ${plural(plan.entries.length, 'journal entry', 'journal entries')} through clearing, matched against ${plan.statement.lines} lines of the bank statement. ${action.length ? `<strong>${action.length} ${action.length === 1 ? 'thing needs' : 'things need'} a person</strong>; ${info.length} more are explained below.` : 'Nothing needs a person.'}</p>
   ${r.dataNote ? `<p class="note">${r.dataNote}</p>` : ''}
 </header>
 
 <main>
 <section class="cards" aria-label="Totals">
-  <div class="card"><span>Payouts</span><b>${usd(payouts)}</b><small>${tie.sources.reduce((a, s) => a + s.payouts.n, 0)} from ${books.sources.length} accounts</small></div>
+  <div class="card"><span>Payouts</span><b>${usd(payouts)}</b><small>${tie.sources.reduce((a, s) => a + s.payouts.n, 0)} from ${plural(books.sources.length, 'account')}</small></div>
   <div class="card"><span>Journal entries</span><b>${usd(entriesTotal)}</b><small>${payouts === entriesTotal ? 'equal to payouts' : `<span class="bad">${usd(entriesTotal - payouts)} off</span>`}${held ? `, ${held} held` : ''}</small></div>
   <div class="card"><span>Deposited this month</span><b>${usd(deposits)}</b><small>applied to payouts</small></div>
   <div class="card"><span>In clearing at ${esc(short(lastDay(tie.end)))}</span><b>${usd(closing)}</b><small>${tie.sources.every((s) => s.clearing.unexplained === 0) ? 'every cent explained' : '<span class="bad">not fully explained</span>'}</small></div>
@@ -347,8 +348,9 @@ tfoot td{font-weight:600;border-top:1px solid var(--line2);border-bottom:0}
 @media print{
   :root{--bg:#fff;--panel:#fff;--panel2:#f6f6f6;--line:#ddd;--line2:#ccc;--text:#111;--muted:#444;--soft:#666;--good:#15803d;--bad:#b91c1c;--warn:#a16207}
   body{font-size:12px}header,main,footer{max-width:none;padding-left:0;padding-right:0}
-  .months,.approval pre{display:none}details{display:block}details>*{display:block}
-  .table{overflow:visible;border-color:#ccc}td,th{white-space:normal}section{break-inside:avoid-page}h1 em{color:#111}
+  .months,.approval pre{display:none}
+  details::details-content{content-visibility:visible;display:contents}details>summary{list-style:none}
+  .table{overflow:visible;border-color:#ccc}td,th{white-space:normal}tr,.checks li,.cards{break-inside:avoid}h2,h3,summary{break-after:avoid}h1 em{color:#111}
   code{color:#111}
 }
 .approval pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto}
