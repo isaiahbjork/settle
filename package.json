@@ -15,8 +15,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sample": "tsx src/cli.ts sample",
     "settle": "tsx src/cli.ts",
+    "sample": "tsx src/cli.ts sample",
     "site": "tsx scripts/build-site.ts"
   },
   "dependencies": {
@@ -28,6 +28,11 @@
     "@types/node": "22.18.12",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/isaiahbjork/settle"
   }
 }
