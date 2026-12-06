@@ -76,6 +76,7 @@ function csvDate(v: string, format: string, where: string): string {
 export function parseBankCsv(text: string, file: string, cols: NonNullable<Books['bank']['csv']>): Statement {
   const required = [cols.date, cols.description, ...(cols.amount ? [cols.amount] : [cols.credit!, cols.debit!]), ...(cols.id ? [cols.id] : [])];
   const rows = readRecords(text, required, file);
+  const seen = new Map<string, number>();
   const lines = rows.map((r, i): BankLine => {
     const where = `${basename(file)} row ${i + 2}`;
     const amount = cols.amount
@@ -83,8 +84,12 @@ export function parseBankCsv(text: string, file: string, cols: NonNullable<Books
       : toCents(r[cols.credit!] || '0', `${where} ${cols.credit}`) - Math.abs(toCents(r[cols.debit!] || '0', `${where} ${cols.debit}`));
     const date = csvDate(r[cols.date]!, cols.date_format, `${where} ${cols.date}`);
     const description = r[cols.description]!;
-    // Without an id column, the row's own content (plus its position among identical rows) identifies it.
-    const id = cols.id ? r[cols.id]! : `csv-${createHash('sha256').update(`${date}|${amount}|${description}|${i}`).digest('hex').slice(0, 12)}`;
+    // Without an id column, a row is its content plus how many identical rows came before it in the file,
+    // so the same line in two overlapping downloads gets the same id and is kept once.
+    const key = `${date}|${amount}|${description}`;
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    const id = cols.id ? r[cols.id]! : `csv-${createHash('sha256').update(`${key}|${nth}`).digest('hex').slice(0, 12)}`;
     return { id, date, amount, description };
   });
   if (!lines.length) throw new Error(`${file}: no rows`);

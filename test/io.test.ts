@@ -37,6 +37,17 @@ describe('bank statements', () => {
     expect(() => parseBankCsv('Date,Description,Amount\n2026-11-03,X,1\n', 'b.csv', { date: 'Date', description: 'Description', amount: 'Amount', date_format: 'MM/DD/YYYY' })).toThrow('b.csv row 2 Date');
   });
 
+  it('merges overlapping CSV downloads without an id column, keeping repeated identical lines', () => {
+    const dir = tempDir();
+    const head = 'Date,Description,Amount\n';
+    writeFileSync(join(dir, 'a.csv'), head + '11/01/2026,RENT,-4800.00\n11/02/2026,STRIPE TRANSFER,99.10\n11/02/2026,STRIPE TRANSFER,99.10\n11/03/2026,SHOPIFY TRANSFER,10.00\n');
+    writeFileSync(join(dir, 'b.csv'), head + '11/02/2026,STRIPE TRANSFER,99.10\n11/02/2026,STRIPE TRANSFER,99.10\n11/03/2026,SHOPIFY TRANSFER,10.00\n11/04/2026,SHOPIFY TRANSFER,20.00\n');
+    const base = books();
+    const b = { ...base, bankFiles: [join(dir, 'a.csv'), join(dir, 'b.csv')], bank: { ...base.bank, csv: { date: 'Date', description: 'Description', amount: 'Amount', date_format: 'MM/DD/YYYY' as const } } };
+    const s = loadStatements(b);
+    expect(s.lines.map((l) => `${l.date} ${l.amount}`)).toEqual(['2026-11-01 -480000', '2026-11-02 9910', '2026-11-02 9910', '2026-11-03 1000', '2026-11-04 2000']);
+  });
+
   it('merges overlapping statement files, keeping each line once', () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'oct-nov.ofx'), SGML);
