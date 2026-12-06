@@ -56,10 +56,11 @@ export function matchDeposits(
   const sources = new Map(books.sources.map((s) => [s.id, s]));
   const pattern = new Map(books.sources.map((s) => [s.id, new RegExp(s.deposit_match, 'i')]));
   const fits = (p: Payout, d: BankLine) => pattern.get(p.source)!.test(d.description) && Math.abs(businessDaysBetween(p.date, d.date)) <= window;
-  const isProcessorDeposit = (d: BankLine) => d.amount > 0 && [...pattern.values()].some((re) => re.test(d.description));
+  // Credits for ordinary payouts; debits too, for withdrawals (a payout that takes money back when refunds and chargebacks outrun sales).
+  const isProcessorLine = (d: BankLine) => d.amount !== 0 && [...pattern.values()].some((re) => re.test(d.description));
 
   const expected = payouts.filter((p) => p.status === 'paid' || p.status === 'in_transit').sort(byDateThenId);
-  const deposits = bank.filter(isProcessorDeposit).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const deposits = bank.filter(isProcessorLine).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const usedP = new Set<string>();
   const usedD = new Set<string>();
   const key = (p: Payout) => `${p.source}/${p.id}`;
@@ -80,7 +81,7 @@ export function matchDeposits(
 
   // 2. combined
   for (const d of deposits) {
-    if (usedD.has(d.id)) continue;
+    if (usedD.has(d.id) || d.amount < 0) continue;
     const pool = expected
       .filter((p) => !usedP.has(key(p)) && fits(p, d) && p.amount > 0 && p.amount < d.amount)
       .sort((a, b) => Math.abs(businessDaysBetween(a.date, d.date)) - Math.abs(businessDaysBetween(b.date, d.date)) || byDateThenId(a, b))
@@ -107,7 +108,7 @@ export function matchDeposits(
   for (const p of expected) {
     if (usedP.has(key(p))) continue;
     for (const d of deposits) {
-      if (usedD.has(d.id) || !fits(p, d)) continue;
+      if (usedD.has(d.id) || !fits(p, d) || Math.sign(d.amount) !== Math.sign(p.amount)) continue;
       const diff = d.amount - p.amount;
       if (Math.abs(diff) <= Math.abs(p.amount) * 0.1) near.push({ p, d, diff, dist: Math.abs(businessDaysBetween(p.date, d.date)) });
     }
@@ -149,11 +150,15 @@ export function matchDeposits(
       refs: [p.id],
       date: p.date,
       amount: p.amount,
-      message: `Payout ${p.id} for ${formatUsd(p.amount)} on ${p.date} is marked ${p.status} by ${processorName(sources.get(p.source)!)}, but no deposit for it reached the bank by ${due} (${window} business days later).`,
+      message:
+        p.amount >= 0
+          ? `Payout ${p.id} for ${formatUsd(p.amount)} on ${p.date} is marked ${p.status} by ${processorName(sources.get(p.source)!)}, but no deposit for it reached the bank by ${due} (${window} business days later).`
+          : `Withdrawal ${p.id} for ${formatUsd(-p.amount)} on ${p.date} is marked ${p.status} by ${processorName(sources.get(p.source)!)}, but no matching debit left the bank by ${due} (${window} business days later).`,
       action: `Check the payout's trace number and status in ${processorName(sources.get(p.source)!)}, and the bank account it was sent to. Until it arrives it stays in the clearing account.`,
     });
   }
-  const unmatchedDeposits = deposits.filter((d) => !usedD.has(d.id) && d.date >= statement.start);
+  // Unmatched debits are left alone: processor bills and app charges share the payout descriptor.
+  const unmatchedDeposits = deposits.filter((d) => !usedD.has(d.id) && d.amount > 0 && d.date >= statement.start);
   const firstPayout = expected[0]?.date ?? statement.start;
   for (const d of unmatchedDeposits) {
     if (businessDaysBetween(firstPayout, d.date) < window) continue; // could belong to a payout from before the data starts

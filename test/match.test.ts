@@ -29,6 +29,14 @@ describe('payouts -> bank deposits', () => {
     expect(r.exceptions.map((x) => x.kind).sort()).toEqual(['missing_deposit', 'missing_deposit', 'unmatched_deposit']);
   });
 
+  it('matches a withdrawal (a negative payout) to its bank debit', () => {
+    const r = matchDeposits(b, [p('W', '2026-11-12', -42000)], [d('1', '2026-11-13', -42000, 'SHOPIFY DEBIT'), d('2', '2026-11-16', -117700, 'SHOPIFY BILLING')], [], statement);
+    expect(r.matches.map((m) => [m.depositId, m.payouts[0]!.id, m.kind])).toEqual([['1', 'W', 'exact']]);
+    expect(r.exceptions).toEqual([]); // the unmatched billing debit isn't a payout problem
+    const missing = matchDeposits(b, [p('W', '2026-11-12', -42000)], [], [], statement);
+    expect(missing.exceptions[0]!.message).toContain('no matching debit left the bank');
+  });
+
   it('finds several payouts in one deposit', () => {
     const r = matchDeposits(b, [p('A', '2026-11-20', 1200), p('B', '2026-11-20', 800), p('C', '2026-11-20', 333)], [d('1', '2026-11-23', 2000), d('2', '2026-11-23', 333)], [], statement);
     expect(r.matches.find((m) => m.depositId === '1')).toMatchObject({ kind: 'combined', payouts: [{ id: 'A' }, { id: 'B' }] });
