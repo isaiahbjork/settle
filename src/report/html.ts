@@ -40,9 +40,9 @@ export interface ReportInput {
 }
 
 /** The payout shown line by line: one with a chargeback if the month has one, else the largest. */
-export function featuredEntry(plan: Plan): Entry {
+export function featuredEntry(plan: Plan): Entry | undefined {
   const withDispute = plan.entries.find((e) => e.lines.some((l) => l.label === 'Chargebacks'));
-  return withDispute ?? [...plan.entries].sort((a, b) => b.lines[0]!.amount - a.lines[0]!.amount)[0]!;
+  return withDispute ?? [...plan.entries].sort((a, b) => b.lines[0]!.amount - a.lines[0]!.amount)[0];
 }
 
 export function renderReport(r: ReportInput): string {
@@ -100,7 +100,7 @@ ${r.head ?? `<title>${esc(title)}</title>`}
 <section>
   <h2>Needs a person <span class="count">${action.length}</span></h2>
   ${action.length ? `<ol class="exceptions">${action.map((x) => exceptionHtml(x, name)).join('')}</ol>` : '<p class="sub">Nothing this month.</p>'}
-  ${info.length ? `<details class="info"><summary>Explained, no action needed <span class="count">${info.length}</span> <span class="kinds">${groupKinds(info)}</span></summary><ol class="exceptions quiet">${info.map((x) => exceptionHtml(x, name)).join('')}</ol></details>` : ''}
+  ${info.length ? `<details class="info"><summary>Explained, no action needed <span class="count">${info.length}</span> <span class="kinds">${groupKinds(info)}</span></summary>${infoHtml(info, name)}</details>` : ''}
 </section>
 
 <section>
@@ -122,6 +122,7 @@ ${r.head ?? `<title>${esc(title)}</title>`}
       ${rollRow('Unexplained', tie, (s) => s.clearing.unexplained, 'total')}
     </tbody>
   </table></div>
+  <p class="sub">settle doesn't read your books. Once the month's entries and deposits are recorded, each clearing account in QuickBooks or Xero should show the closing balance above; that comparison is the sign-off.</p>
   ${tie.deposits.some((d) => d.unapplied) ? `<p class="sub">Processor-looking deposits not applied to any payout: ${tie.deposits.filter((d) => d.unapplied).map((d) => `${usd(d.unapplied)} matching /${esc(d.pattern)}/`).join(', ')} (listed above).</p>` : ''}
 </section>
 
@@ -148,26 +149,10 @@ ${r.head ?? `<title>${esc(title)}</title>`}
       ${rollRow('Unexplained', tie, (s) => s.tax.unexplained, 'total')}
     </tbody>
   </table></div>
-  <p class="sub">PayPal, gift card and other non-processor tax doesn't pass through these payouts; book it from those statements, or it will be missing from Sales Tax Payable.</p>
+  <p class="sub">Orders paid by PayPal or a gift card never pass through these payouts. Their sales and tax need entries of their own (from PayPal's statement; a redemption against gift card liability), or the sales tax liability will be short.</p>
 </section>
 
-<section>
-  <h2>One payout, as it will be imported</h2>
-  <p class="sub">${esc(name.get(featured.source)!)} payout <code>${esc(featured.payoutId)}</code> on ${esc(featured.date)}: ${featured.lines[0]!.txns.length} transactions, one entry. ${depositLine(plan, featured)}</p>
-  <div class="table"><table class="import">
-    <thead><tr>${qboColumns(books).map((c) => `<th${c === 'Debits' || c === 'Credits' ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${qboRows(books, [featured])
-      .map((row) => `<tr>${qboColumns(books).map((c) => `<td${c === 'Debits' || c === 'Credits' ? ' class="r"' : c === 'Account Name' || c === 'Description' ? ' class="wrap"' : ''}>${esc(row[c] ?? '')}</td>`).join('')}</tr>`)
-      .join('')}</tbody>
-    <tfoot><tr><td colspan="3">Total</td><td class="r">${usd(featured.lines.filter((l) => l.amount > 0).reduce((a, l) => a + l.amount, 0))}</td><td class="r">${usd(-featured.lines.filter((l) => l.amount < 0).reduce((a, l) => a + l.amount, 0))}</td><td colspan="${qboColumns(books).length - 5}"></td></tr></tfoot>
-  </table></div>
-  <details><summary>The same entry for Xero</summary>
-  <div class="table"><table class="import">
-    <thead><tr>${XERO_COLUMNS.slice(0, 6).map((c) => `<th${c === '*Amount' ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${xeroRows(books, [featured]).map((row) => `<tr>${XERO_COLUMNS.slice(0, 6).map((c) => `<td${c === '*Amount' ? ' class="r"' : c === '*Narration' || c === 'Description' ? ' class="wrap"' : ''}>${esc(row[c] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>
-  </table></div>
-  </details>
-</section>
+${featured ? featuredSection(books, plan, featured, name) : ''}
 
 <section>
   <h2>All entries <span class="count">${plan.entries.length}</span></h2>
@@ -194,6 +179,26 @@ ${r.footer ? `<footer>${r.footer}</footer>` : ''}
 `;
 }
 
+function featuredSection(books: Books, plan: Plan, featured: Entry, name: Map<string, string>): string {
+  return `<section>
+  <h2>One payout, as it will be imported</h2>
+  <p class="sub">${esc(name.get(featured.source)!)} payout <code>${esc(featured.payoutId)}</code> on ${esc(featured.date)}: ${featured.lines[0]!.txns.length} transactions, one entry. ${depositLine(plan, featured)}</p>
+  <div class="table"><table class="import">
+    <thead><tr>${qboColumns(books).map((c) => `<th${c === 'Debits' || c === 'Credits' ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${qboRows(books, [featured])
+      .map((row) => `<tr>${qboColumns(books).map((c) => `<td${c === 'Debits' || c === 'Credits' ? ' class="r"' : c === 'Account Name' || c === 'Description' ? ' class="wrap"' : ''}>${esc(row[c] ?? '')}</td>`).join('')}</tr>`)
+      .join('')}</tbody>
+    <tfoot><tr><td colspan="3">Total</td><td class="r">${usd(featured.lines.filter((l) => l.amount > 0).reduce((a, l) => a + l.amount, 0))}</td><td class="r">${usd(-featured.lines.filter((l) => l.amount < 0).reduce((a, l) => a + l.amount, 0))}</td><td colspan="${qboColumns(books).length - 5}"></td></tr></tfoot>
+  </table></div>
+  <details><summary>The same entry for Xero</summary>
+  <div class="table"><table class="import">
+    <thead><tr>${XERO_COLUMNS.slice(0, 6).map((c) => `<th${c === '*Amount' ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${xeroRows(books, [featured]).map((row) => `<tr>${XERO_COLUMNS.slice(0, 6).map((c) => `<td${c === '*Amount' ? ' class="r"' : c === '*Narration' || c === 'Description' ? ' class="wrap"' : ''}>${esc(row[c] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table></div>
+  </details>
+</section>`;
+}
+
 function lastDay(end: string): string {
   const d = new Date(`${end}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
@@ -202,11 +207,43 @@ function lastDay(end: string): string {
 
 function exceptionHtml(x: SettleException, name: Map<string, string>): string {
   return `<li class="x ${x.severity}">
-    <div class="xh"><span class="sev">${x.severity === 'hold' ? 'Held' : x.severity === 'review' ? 'Review' : 'Explained'}</span><span class="kind">${esc(EXCEPTION_KINDS[x.kind])}</span><span class="src">${esc(name.get(x.source) ?? x.source)} · ${esc(short(x.date))}</span><span class="amt">${usd(x.amount)}</span></div>
+    <div class="xh"><span class="sev">${x.severity === 'hold' ? 'Held' : x.severity === 'review' ? 'Review' : 'Explained'}</span><span class="kind">${esc(EXCEPTION_KINDS[x.kind])}</span><span class="src">${esc(name.get(x.source) ?? x.source)} · ${esc(short(x.date))}</span><span class="amt"><small>${esc(AMOUNT_LABEL[x.kind] ?? '')}</small> ${usd(x.amount)}</span></div>
     <p>${esc(x.message)}</p>
     <p class="act">${esc(x.action)}</p>
   </li>`;
 }
+
+/** Explained items: a card each when there are a few of a kind, a compact table when there are many. */
+function infoHtml(xs: SettleException[], name: Map<string, string>): string {
+  const kinds = [...new Set(xs.map((x) => x.kind))];
+  return kinds
+    .map((k) => {
+      const of = xs.filter((x) => x.kind === k);
+      if (of.length <= 3) return `<ol class="exceptions quiet">${of.map((x) => exceptionHtml(x, name)).join('')}</ol>`;
+      return `<h3 class="group-h">${esc(EXCEPTION_KINDS[k])} <span class="count">${of.length}</span></h3>
+  <div class="table"><table><thead><tr><th>Date</th><th>Account</th><th>What happened</th><th class="r">${esc(AMOUNT_LABEL[k] ?? 'Amount')}</th></tr></thead>
+  <tbody>${of.map((x) => `<tr><td>${esc(x.date)}</td><td>${esc(name.get(x.source) ?? x.source)}</td><td class="wrap">${esc(x.message)}</td><td class="r">${usd(x.amount)}</td></tr>`).join('')}</tbody></table></div>`;
+    })
+    .join('');
+}
+
+/** What an exception's amount is, by kind. */
+const AMOUNT_LABEL: Partial<Record<SettleException['kind'], string>> = {
+  missing_deposit: 'payout',
+  amount_mismatch: 'difference',
+  unmatched_deposit: 'deposit',
+  combined_deposit: 'deposit',
+  in_transit: 'payout',
+  failed_payout: 'payout',
+  payout_total: 'unaccounted',
+  refund_without_order: 'refund',
+  charge_without_order: 'charge',
+  charge_order_mismatch: 'charge',
+  chargeback: 'withdrawn',
+  chargeback_won: 'returned',
+  partial_payment: 'charge',
+  unknown_type: 'amount',
+};
 
 function groupKinds(xs: SettleException[]): string {
   const m = new Map<string, number>();
@@ -301,6 +338,19 @@ tfoot td{font-weight:600;border-top:1px solid var(--line2);border-bottom:0}
 .tag{font:11.5px var(--mono);border:1px solid var(--line2);border-radius:5px;padding:1px 6px;color:var(--muted)}.tag.bad{color:var(--bad);border-color:rgba(248,113,113,.35)}
 .bad{color:var(--bad)}
 .table + .sub{margin-top:12px}
+.amt small{font:11px var(--sans);color:var(--soft);margin-right:4px}
+.group-h{font-size:14px;font-weight:600;margin:14px 0 8px;display:flex;gap:8px;align-items:center}
+.cards + section,.info .table{margin-top:10px}
+/* the label column stays put while a wide table scrolls sideways on a phone */
+.table td:first-child,.table th:first-child{position:sticky;left:0;z-index:1;background:var(--panel)}
+.table th:first-child{background:var(--panel2)}
+@media print{
+  :root{--bg:#fff;--panel:#fff;--panel2:#f6f6f6;--line:#ddd;--line2:#ccc;--text:#111;--muted:#444;--soft:#666;--good:#15803d;--bad:#b91c1c;--warn:#a16207}
+  body{font-size:12px}header,main,footer{max-width:none;padding-left:0;padding-right:0}
+  .months,.approval pre{display:none}details{display:block}details>*{display:block}
+  .table{overflow:visible;border-color:#ccc}td,th{white-space:normal}section{break-inside:avoid-page}h1 em{color:#111}
+  code{color:#111}
+}
 .approval pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto}
 .approval p{color:var(--muted);margin:0 0 10px}
 footer{padding-top:40px;padding-bottom:48px;color:var(--soft);font-size:13px}

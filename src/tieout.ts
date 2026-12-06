@@ -11,8 +11,9 @@
  *   clearing rolls        opening + payouts - deposits = closing, and the closing balance is
  *                         exactly the payouts in transit, missing, short or failed
  *   deposits applied      every processor-looking deposit on the statement is applied or listed
- *   sales tax             tax on the month's orders (the processor's report basis) vs tax booked
- *                         from payouts, with every difference put in a named bucket
+ *   sales tax             a bridge from tax on the month's orders (the processor's report basis)
+ *                         to tax booked from payouts: each bucket is computed on its own from the
+ *                         raw files, and together they must account for the whole difference
  */
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { existsSync } from 'node:fs';
@@ -106,6 +107,8 @@ export async function tieOut(books: Books, period: string, planDir: string): Pro
       books.sources.map((s) => `SELECT ${q(s.id)} AS source, ${cols} FROM ${csv(join(books.dataDir, s.id, file))}`).join('\nUNION ALL ');
     await conn.run(`
       CREATE MACRO cents(x) AS CAST(CAST(coalesce(nullif(x, ''), '0') AS DECIMAL(18, 2)) * 100 AS BIGINT);
+      -- a * b / c rounded half up, in integers: the same formula as mulDiv in src/money.ts
+      CREATE MACRO muldiv(a, b, c) AS CAST(((2 * a::HUGEINT * b + c) // (2 * c)) - CASE WHEN (2 * a::HUGEINT * b + c) % (2 * c) < 0 THEN 1 ELSE 0 END AS BIGINT);
       CREATE TABLE payouts AS ${each('payouts.csv', 'payout_id, CAST(date AS DATE) AS date, status, cents(amount) AS amount')};
       CREATE TABLE txns AS ${each('transactions.csv', "txn_id, nullif(payout_id, '') AS payout_id, type, CAST(date AS DATE) AS date, cents(amount) AS amount, cents(fee) AS fee, cents(net) AS net, nullif(order_id, '') AS order_id, nullif(refund_id, '') AS refund_id, nullif(related_id, '') AS related_id")};
       CREATE TABLE orders AS ${each('orders.csv', 'order_id, CAST(date AS DATE) AS date, cents(tax) AS tax, cents(total) AS total, gateways')};
@@ -123,9 +126,9 @@ export async function tieOut(books: Books, period: string, planDir: string): Pro
         SELECT t.*, p.date AS paid_out, p.status AS payout_status, o.date AS order_date, r.date AS refund_date, r.tax AS refund_record_tax,
           CASE
             WHEN t.type = 'charge' AND o.order_id IS NOT NULL AND o.total > 0 THEN
-              CASE WHEN t.amount = o.total THEN o.tax ELSE CAST(floor((2 * o.tax * t.amount + o.total)::DOUBLE / (2 * o.total)) AS BIGINT) END
+              CASE WHEN t.amount = o.total THEN o.tax ELSE muldiv(o.tax, t.amount, o.total) END
             WHEN t.type = 'refund' AND r.refund_id IS NOT NULL AND r.amount = -t.amount THEN r.tax
-            WHEN t.type = 'refund' AND o.order_id IS NOT NULL AND o.total > 0 THEN CAST(floor((2 * o.tax * -t.amount + o.total)::DOUBLE / (2 * o.total)) AS BIGINT)
+            WHEN t.type = 'refund' AND o.order_id IS NOT NULL AND o.total > 0 THEN muldiv(o.tax, -t.amount, o.total)
             ELSE 0
           END AS tax
         FROM txns t
@@ -165,7 +168,7 @@ export async function tieOut(books: Books, period: string, planDir: string): Pro
       conn,
       `WITH raw AS (
          SELECT source,
-           sum(fee) + coalesce(sum(-amount) FILTER (WHERE type IN ('chargeback_fee', 'chargeback_fee_refund')), 0) AS fees,
+           sum(fee) + coalesce(sum(-amount) FILTER (WHERE type IN ('chargeback_fee', 'chargeback_fee_refund', 'processor_fee')), 0) AS fees,
            sum(tax) FILTER (WHERE type = 'charge') AS tax_collected,
            sum(tax) FILTER (WHERE type = 'refund') AS tax_refunded,
            sum(-amount) FILTER (WHERE type IN ('dispute', 'dispute_reversal')) AS chargebacks
@@ -370,7 +373,7 @@ export async function tieOut(books: Books, period: string, planDir: string): Pro
           : `${usd(total((s) => s.clearing.closing))} at month end = ${clearingParts.filter(([v]) => v).map(([v, what]) => `${usd(v)} ${what}`).join(' + ') || 'nothing in transit'}`,
       },
       {
-        name: 'Sales tax reconciled to the order-date report',
+        name: 'Sales tax bridged to the order-date report',
         ok: sources.every((s) => s.tax.unexplained === 0),
         detail: sources.some((s) => s.tax.unexplained !== 0)
           ? off(sources.filter((s) => s.tax.unexplained !== 0).map((s) => `${s.source} ${usd(s.tax.unexplained)} unexplained`))

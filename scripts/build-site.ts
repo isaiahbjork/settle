@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadBooks } from '../src/config.js';
-import { qboCsv, xeroCsv } from '../src/export/formats.js';
+import { chunk, LIMITS, qboCsv, xeroCsv } from '../src/export/formats.js';
 import { loadWorkspace, makePlan, writePlan } from '../src/plan.js';
 import { esc, monthName, renderReport } from '../src/report/html.js';
 import { tieOut } from '../src/tieout.js';
@@ -59,9 +59,15 @@ for (const period of MONTHS) {
   let files = '';
   if (period === FRONT) {
     const ready = run.plan.entries.filter((e) => !e.held);
-    writeFileSync(join(SITE, 'files', `${period}-quickbooks-journal-entries.csv`), qboCsv(books, ready));
-    writeFileSync(join(SITE, 'files', `${period}-xero-manual-journals.csv`), xeroCsv(books, ready));
-    files = ` The month's whole import file: <a href="files/${period}-quickbooks-journal-entries.csv">QuickBooks</a> · <a href="files/${period}-xero-manual-journals.csv">Xero</a> (the CLI writes these only after a person approves the plan).`;
+    // Split the way `settle export` splits them: under each importer's row limit, never splitting an entry.
+    const write = (target: 'qbo' | 'xero', name: string, render: typeof qboCsv) =>
+      chunk(ready, LIMITS[target]).map((part, i, all) => {
+        const file = `${period}-${name}${all.length > 1 ? `-part${i + 1}` : ''}.csv`;
+        writeFileSync(join(SITE, 'files', file), render(books, part));
+        return file;
+      });
+    const link = (files: string[], label: string) => files.map((f, i) => `<a href="files/${f}">${label}${files.length > 1 ? ` (part ${i + 1})` : ''}</a>`).join(' · ');
+    files = ` The month's import files: ${link(write('qbo', 'quickbooks-journal-entries', qboCsv), 'QuickBooks')} · ${link(write('xero', 'xero-manual-journals', xeroCsv), 'Xero')} (the CLI writes these only after a person approves the plan).`;
   }
   const html = renderReport({
     books,
