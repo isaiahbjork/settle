@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import type { Books } from '../config.js';
-import { isIsoDate } from '../dates.js';
+import { addDays, isIsoDate } from '../dates.js';
 import type { BankLine } from '../model.js';
 import { toCents } from '../money.js';
 import { readRecords } from './csv.js';
@@ -15,7 +15,16 @@ export interface Statement {
   lines: BankLine[];
   start: string;
   end: string;
+  /** Stretches between merged statement files that no file covers (see GAP_DAYS). */
+  gaps?: { from: string; to: string }[];
 }
+
+/**
+ * Merged statement files that leave this many days in a row with no file
+ * covering them have a gap. A CSV's range is its first and last posted day, so
+ * a few days at a seam are normal; a week no file covers is a missing download.
+ */
+export const GAP_DAYS = 7;
 
 const ofxDate = (v: string, where: string): string => {
   const m = /^(\d{4})(\d{2})(\d{2})/.exec(v.trim());
@@ -100,8 +109,7 @@ export function parseBankCsv(text: string, file: string, cols: NonNullable<Books
 /** All statement files in books.yml, merged. Lines seen in two files (overlapping downloads) are kept once, by id. */
 export function loadStatements(books: Books): Statement {
   const seen = new Map<string, BankLine>();
-  let start = '9999-12-31';
-  let end = '0000-01-01';
+  const ranges: { start: string; end: string }[] = [];
   for (const file of books.bankFiles) {
     const text = readFileSync(file, 'utf8');
     const ext = extname(file).toLowerCase();
@@ -112,9 +120,15 @@ export function loadStatements(books: Books): Statement {
       s = parseBankCsv(text, file, books.bank.csv);
     } else throw new Error(`${file}: bank statements must be .ofx, .qfx or .csv`);
     for (const l of s.lines) seen.set(l.id, l);
-    if (s.start < start) start = s.start;
-    if (s.end > end) end = s.end;
+    ranges.push({ start: s.start, end: s.end });
+  }
+  ranges.sort((a, b) => a.start.localeCompare(b.start));
+  const gaps: { from: string; to: string }[] = [];
+  let end = ranges[0]!.end;
+  for (const r of ranges.slice(1)) {
+    if (r.start > addDays(end, GAP_DAYS)) gaps.push({ from: addDays(end, 1), to: addDays(r.start, -1) });
+    if (r.end > end) end = r.end;
   }
   const lines = [...seen.values()].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  return { lines, start, end };
+  return { lines, start: ranges[0]!.start, end, gaps };
 }

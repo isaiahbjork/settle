@@ -88,3 +88,12 @@ describe('the tie-out catches what it should', () => {
     expect(tie.checks.find((c) => c.name === 'Payouts = entries')!.ok).toBe(false);
   });
 });
+
+describe('coverage', () => {
+  it('refuses a month a missing statement download leaves uncovered, and only that month', () => {
+    const ws = loadWorkspace(sample());
+    ws.statement.gaps = [{ from: '2026-11-09', to: '2026-11-15' }];
+    expect(() => makePlan(ws, '2026-11')).toThrow("2026-11 isn't fully covered by the data: no statement file covers 2026-11-09 to 2026-11-15");
+    expect(() => makePlan(ws, '2026-09')).not.toThrow();
+  });
+});

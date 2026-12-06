@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Books, Source } from './config.js';
-import { addDays, monthRange } from './dates.js';
+import { addBusinessDays, addDays, monthRange } from './dates.js';
 import { sortExceptions, type SettleException } from './exceptions.js';
 import { loadStatements, type Statement } from './io/bank.js';
 import { checkMapping, loadChart } from './io/coa.js';
@@ -82,6 +82,10 @@ export function checkCovered(ws: Workspace, period: string): void {
   const cov = coverage(ws);
   const gaps = cov.sources.filter((s) => !s.from || s.from > start || s.to < last).map((s) => (s.from ? `${s.id} has data from ${s.from} to ${s.to}` : `${s.id} has no data`));
   if (cov.statement.start > start || cov.statement.end < last) gaps.push(`the bank statement runs ${cov.statement.start} to ${cov.statement.end}`);
+  for (const g of ws.statement.gaps ?? []) {
+    // A month-end payout's deposit can land up to the matching window later, so a gap just past the month matters too.
+    if (g.from <= addBusinessDays(last, ws.books.bank.window) && g.to >= start) gaps.push(`no statement file covers ${g.from} to ${g.to}`);
+  }
   if (gaps.length) throw new Error(`${period} isn't fully covered by the data: ${gaps.join('; ')}. Sync (and download the statement) through ${last} first.`);
 }
 

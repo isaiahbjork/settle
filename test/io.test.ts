@@ -48,6 +48,20 @@ describe('bank statements', () => {
     expect(s.lines.map((l) => `${l.date} ${l.amount}`)).toEqual(['2026-11-01 -480000', '2026-11-02 9910', '2026-11-02 9910', '2026-11-03 1000', '2026-11-04 2000']);
   });
 
+  it('reports a stretch no statement file covers', () => {
+    const dir = tempDir();
+    const head = 'Date,Description,Amount\n';
+    writeFileSync(join(dir, 'sep.csv'), head + '09/02/2026,SHOPIFY TRANSFER,10.00\n09/30/2026,SHOPIFY TRANSFER,11.00\n');
+    writeFileSync(join(dir, 'oct.csv'), head + '10/03/2026,SHOPIFY TRANSFER,12.00\n10/30/2026,SHOPIFY TRANSFER,13.00\n');
+    writeFileSync(join(dir, 'dec.csv'), head + '12/01/2026,SHOPIFY TRANSFER,14.00\n12/31/2026,SHOPIFY TRANSFER,15.00\n');
+    const base = books();
+    const b = { ...base, bankFiles: ['dec.csv', 'sep.csv', 'oct.csv'].map((f) => join(dir, f)), bank: { ...base.bank, csv: { date: 'Date', description: 'Description', amount: 'Amount', date_format: 'MM/DD/YYYY' as const } } };
+    const s = loadStatements(b);
+    expect([s.start, s.end]).toEqual(['2026-09-02', '2026-12-31']);
+    // Sep 30 -> Oct 3 is a seam; Oct 30 -> Dec 1 is November's missing download.
+    expect(s.gaps).toEqual([{ from: '2026-10-31', to: '2026-11-30' }]);
+  });
+
   it('merges overlapping statement files, keeping each line once', () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'oct-nov.ofx'), SGML);
