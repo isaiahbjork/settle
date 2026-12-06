@@ -46,4 +46,4 @@ sources:
 
 export:
   qbo:  { date_format: MM/DD/YYYY }
-  xero: { date_format: MM/DD/YYYY, tax_rate: "" }
+  xero: { date_format: MM/DD/YYYY, tax_rate: "" }   # Xero marks *TaxRate required: put the exact name of your no-tax rate from Settings > Tax rates (in a US org, usually "Tax Exempt")
