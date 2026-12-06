@@ -55,7 +55,8 @@ describe('approve and export', () => {
     expect(() => exportPlan(b, p, dir, 'qbo', { ledger })).toThrow("isn't approved");
     expect(() => approve(p, dir, { hash: 'abc', by: 'Dana' })).toThrow('at least the first 8');
     expect(() => approve(p, dir, { hash: '00000000', by: 'Dana' })).toThrow("isn't this plan's");
-    approve(p, dir, { hash: p.hash.slice(0, 12), by: 'Dana' });
+    approve(p, dir, { hash: p.hash.slice(0, 12), by: 'Dana', log: join(dir, 'approvals.jsonl') });
+    expect(JSON.parse(readFileSync(join(dir, 'approvals.jsonl'), 'utf8'))).toMatchObject({ period: '2026-11', hash: p.hash, by: 'Dana', held: ['HW-2'] });
 
     const first = exportPlan(b, p, dir, 'qbo', { ledger, now: new Date('2026-12-01T10:00:00Z') });
     expect(first.exported.map((e) => e.journalNo)).toEqual(['HW-1']);
@@ -99,5 +100,21 @@ describe('approve and export', () => {
     const r = exportPlan(b, p2, dir, 'qbo', { ledger });
     expect(r.exported).toEqual([]);
     expect(r.changedSinceExport.map((c) => c.entry.journalNo)).toEqual(['HW-1']);
+  });
+
+  it("doesn't call an exported entry changed when books.yml changes something outside its rows", () => {
+    const dir = tempDir();
+    const ledger = join(dir, 'exported.jsonl');
+    const e = entry('HW-1', [['Payout', 1000], ['Sales', -1000]]);
+    const p = plan([e]);
+    approve(p, dir, { hash: p.hash, by: 'Dana' });
+    exportPlan(b, p, dir, 'qbo', { ledger });
+    // The Xero tax rate, and a new store with a class: the QuickBooks rows for HW-1 are the same.
+    const b2 = { ...b, export: { ...b.export, xero: { ...b.export.xero, tax_rate: 'Tax Exempt' } }, sources: [...b.sources, { ...b.sources[0]!, id: 'other', code: 'OT', class: 'Wholesale' }] };
+    const p2 = plan([e], b2);
+    approve(p2, dir, { hash: p2.hash, by: 'Dana' });
+    const r = exportPlan(b2, p2, dir, 'qbo', { ledger });
+    expect(r.alreadyExported.map((x) => x.journalNo)).toEqual(['HW-1']);
+    expect(r.changedSinceExport).toEqual([]);
   });
 });

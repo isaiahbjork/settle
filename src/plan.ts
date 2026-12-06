@@ -86,7 +86,7 @@ export function checkCovered(ws: Workspace, period: string): void {
     // A month-end payout's deposit can land up to the matching window later, so a gap just past the month matters too.
     if (g.from <= addBusinessDays(last, ws.books.bank.window) && g.to >= start) gaps.push(`no statement file covers ${g.from} to ${g.to}`);
   }
-  if (gaps.length) throw new Error(`${period} isn't fully covered by the data: ${gaps.join('; ')}. Sync (and download the statement) through ${last} first.`);
+  if (gaps.length) throw new Error(`${period} isn't fully covered by the data: ${gaps.join('; ')}. Sync (and download the statement) for ${start} to ${last} first.`);
 }
 
 export function makePlan(ws: Workspace, period: string): PlanRun {
@@ -172,10 +172,6 @@ export function hashEntries(entries: Entry[], books: Books): string {
     })),
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
-}
-
-export function entryHash(e: Entry, books: Books): string {
-  return hashEntries([e], books).slice(0, 16);
 }
 
 export function planDir(books: Books, period: string, out?: string): string {

@@ -4,18 +4,19 @@
  * A person approves a plan by its hash. Export rebuilds the plan from the data
  * and refuses to write anything unless the hash still matches, so what gets
  * imported is exactly what was approved. Each exported entry is recorded in a
- * ledger (out/exported.jsonl, one line per entry per target) keyed by journal
- * number: exporting the month again skips everything already exported, and an
- * entry that changed after it was exported is reported, not silently re-sent.
+ * ledger (`ledger:` in books.yml, one line per entry per target) keyed by
+ * journal number, with a hash of its rows: exporting the month again skips
+ * everything already exported, and an entry whose rows changed after it was
+ * exported is reported, not silently re-sent.
  * QuickBooks' "warn if duplicate journal number is used" setting is a second
- * guard on its side.
+ * guard on its side. Approvals are logged beside the ledger.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { Entry } from '../ledger/split.js';
-import { entryHash, type Plan } from '../plan.js';
-import { chunk, LIMITS, render, type Target } from './formats.js';
+import type { Plan } from '../plan.js';
+import { chunk, entryHash, LIMITS, render, type Target } from './formats.js';
 import type { Books } from '../config.js';
 
 const Approval = z.object({
@@ -29,7 +30,12 @@ const Approval = z.object({
 });
 export type Approval = z.infer<typeof Approval>;
 
-export function approve(plan: Plan, dir: string, opts: { hash: string; by: string; now?: Date }): Approval {
+/**
+ * Writes approval.json beside the plan, which export checks, and appends the
+ * same record to `opts.log` (approvals.jsonl beside the export ledger), so who
+ * approved what outlives the plan's working folder.
+ */
+export function approve(plan: Plan, dir: string, opts: { hash: string; by: string; now?: Date; log?: string }): Approval {
   const given = opts.hash.trim().toLowerCase();
   if (given.length < 8) throw new Error('Give at least the first 8 characters of the plan hash (`settle plan` prints it).');
   if (!plan.hash.startsWith(given)) {
@@ -49,6 +55,10 @@ export function approve(plan: Plan, dir: string, opts: { hash: string; by: strin
   };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'approval.json'), JSON.stringify(approval, null, 2) + '\n');
+  if (opts.log) {
+    mkdirSync(dirname(opts.log), { recursive: true });
+    appendFileSync(opts.log, JSON.stringify(approval) + '\n');
+  }
   return approval;
 }
 
@@ -110,7 +120,7 @@ export function exportPlan(books: Books, plan: Plan, dir: string, target: Target
     }
     const prior = done.get(e.journalNo);
     if (!prior) todo.push(e);
-    else if (prior.entryHash === entryHash(e, books)) result.alreadyExported.push(e);
+    else if (prior.entryHash === entryHash(target, books, e)) result.alreadyExported.push(e);
     else result.changedSinceExport.push({ entry: e, exportedIn: prior.file, at: prior.at });
   }
   if (!todo.length) return result;
@@ -125,7 +135,7 @@ export function exportPlan(books: Books, plan: Plan, dir: string, target: Target
     writeFileSync(file, render(target, books, part));
     result.files.push(file);
     for (const e of part) {
-      const line: LedgerLine = { target, journalNo: e.journalNo, source: e.source, payoutId: e.payoutId, period: plan.period, entryHash: entryHash(e, books), file: name, at };
+      const line: LedgerLine = { target, journalNo: e.journalNo, source: e.source, payoutId: e.payoutId, period: plan.period, entryHash: entryHash(target, books, e), file: name, at };
       appendFileSync(opts.ledger, JSON.stringify(line) + '\n');
     }
     result.exported.push(...part);

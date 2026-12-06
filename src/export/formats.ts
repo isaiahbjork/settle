@@ -11,6 +11,7 @@
  *   Date become one journal. Files are kept under 300 lines, the per-file limit
  *   third-party import guides give, without splitting a journal.
  */
+import { createHash } from 'node:crypto';
 import type { Books, DateFormat } from '../config.js';
 import { dayFirstDate, usDate } from '../dates.js';
 import { toCsv } from '../io/csv.js';
@@ -97,4 +98,15 @@ export function xeroCsv(books: Books, entries: Entry[]): string {
 
 export function render(target: Target, books: Books, entries: Entry[]): string {
   return target === 'qbo' ? qboCsv(books, entries) : xeroCsv(books, entries);
+}
+
+/**
+ * One entry's fingerprint in one target's import file: its rows as they would
+ * be written, blank cells left out. The export ledger keeps it, so an entry
+ * counts as changed only if its own rows would change, not when books.yml
+ * changes something else (another source's class, the other target's settings).
+ */
+export function entryHash(target: Target, books: Books, e: Entry): string {
+  const rows = (target === 'qbo' ? qboRows : xeroRows)(books, [e]).map((r) => Object.entries(r).filter(([, v]) => v !== ''));
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 16);
 }

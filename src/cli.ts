@@ -93,7 +93,7 @@ async function main(argv: string[]): Promise<number> {
       const p = period();
       if (!values.hash || !values.by) throw new Error('approve needs --hash (from `settle plan`) and --by "Name"');
       const { plan } = makePlan(loadWorkspace(books), p);
-      const a = approve(plan, outDir(p), { hash: values.hash, by: values.by });
+      const a = approve(plan, outDir(p), { hash: values.hash, by: values.by, log: join(dirname(books.ledgerFile), 'approvals.jsonl') });
       console.log(`Approved ${a.period} (${a.entries} entries, plan ${a.hash.slice(0, 12)}) by ${a.by} at ${a.at}.`);
       if (a.held.length) console.log(`${a.held.length} held ${a.held.length === 1 ? 'entry stays' : 'entries stay'} out of the export until fixed: ${a.held.join(', ')}`);
       console.log(`Next: settle export --period ${a.period} --to qbo   (or --to xero)`);
@@ -137,11 +137,11 @@ async function main(argv: string[]): Promise<number> {
       const which = positionals[0];
       if (!values.since || !isIsoDate(values.since)) throw new Error('sync needs --since (a date like 2026-09-01)');
       const until = values.until ?? new Date().toISOString().slice(0, 10);
+      const sources = books.sources.filter((s) => (which === 'shopify' ? s.kind === 'shopify_payments' : which === 'stripe' ? s.kind === 'stripe' : false) && (!values.source || s.id === values.source));
+      if (!sources.length) throw new Error(`No ${which ?? '?'} sources in books.yml${values.source ? ` with id ${values.source}` : ''}. Use: settle sync shopify|stripe`);
       // A week early, so payouts still in transit on the first day are in the data and their deposits match.
       const from = addDays(values.since, -7);
       console.log(`Reading ${from} to ${until} (a week before --since, for payouts in transit on ${values.since}).`);
-      const sources = books.sources.filter((s) => (which === 'shopify' ? s.kind === 'shopify_payments' : which === 'stripe' ? s.kind === 'stripe' : false) && (!values.source || s.id === values.source));
-      if (!sources.length) throw new Error(`No ${which ?? '?'} sources in books.yml${values.source ? ` with id ${values.source}` : ''}. Use: settle sync shopify|stripe`);
       for (const s of sources) {
         const dir = join(books.dataDir, s.id);
         mkdirSync(dir, { recursive: true });
@@ -167,11 +167,12 @@ function sample(): number {
   return 0;
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
 const lpad = (s: string, n: number) => (s.length >= n ? s : ' '.repeat(n - s.length) + s);
 
 function printPlan(books: Books, plan: Plan, dir: string): void {
-  console.log(`${plan.company}, ${plan.period}: ${plan.entries.length} payouts from ${books.sources.length} accounts, one journal entry each`);
+  console.log(`${plan.company}, ${plan.period}: ${plural(plan.entries.length, 'payout')} from ${plural(books.sources.length, 'account')}, one journal entry each`);
   console.log('');
   console.log(`  ${pad('source', 24)}${lpad('payouts', 8)}${lpad('net', 15)}${lpad('sales', 15)}${lpad('fees', 12)}${lpad('held', 6)}`);
   for (const s of books.sources) {
