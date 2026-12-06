@@ -1,0 +1,29 @@
+Hearthwood Brands
+Account List
+"December 5, 2026"
+
+Account,Type,Detail type,Description,Balance
+Operating Checking,Bank,Checking,Main operating account,
+Payment Processor Clearing,Other Current Asset,Other Current Assets,Payouts on their way to the bank,
+Payment Processor Clearing:Shopify Payments - Hearthwood,Other Current Asset,Other Current Assets,,
+Payment Processor Clearing:Shopify Payments - Dew Theory,Other Current Asset,Other Current Assets,,
+Payment Processor Clearing:Shopify Payments - Tangent Tonic,Other Current Asset,Other Current Assets,,
+Payment Processor Clearing:Stripe - Coffee Club,Other Current Asset,Other Current Assets,,
+Inventory Asset,Other Current Asset,Inventory,,
+Business Card,Credit Card,Credit Card,,
+Sales Tax Payable,Other Current Liability,Sales Tax Payable,,
+Shopify Capital Advance,Long Term Liability,Notes Payable,,
+Sales,Income,Sales of Product Income,,
+Sales:Discounts,Income,Discounts/Refunds Given,,
+Sales:Refunds,Income,Discounts/Refunds Given,,
+Shipping Income,Income,Other Primary Income,,
+Wholesale Sales,Income,Sales of Product Income,,
+Cost of Goods Sold,Cost of Goods Sold,Supplies & Materials - COGS,,
+Merchant Fees,Expense,Bank Charges,Card processing and payout fees,
+Chargebacks,Expense,Other Miscellaneous Service Cost,,
+Processor Adjustments,Expense,Other Miscellaneous Service Cost,,
+Rent,Expense,Rent or Lease of Buildings,,
+Payroll Expenses,Expense,Payroll Expenses,,
+Software,Expense,Office/General Administrative Expenses,,
+
+"Saturday, December 5, 2026 09:00 AM GMT-05:00"

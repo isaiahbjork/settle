@@ -1,0 +1,66 @@
+# Posting rules for the sample company: three Shopify stores and a Stripe subscription
+# account, one QuickBooks Online company, one checking account. A bookkeeper should
+# review this mapping before anything is imported; settle only applies it.
+
+company: Hearthwood Brands
+currency: USD
+data: data/sample                      # one folder per source (written by `settle sync` or `settle sample`)
+
+bank:
+  files: [data/sample/bank/operating-checking.ofx]
+  window: 3                            # a payout may land up to 3 business days either side of its date
+
+chart_of_accounts: data/sample/books/account-list.csv   # QuickBooks: Reports > Account List > Export to CSV
+
+# Where each part of a payout goes. QuickBooks needs the full account name
+# ("Parent:Child"); Xero needs the account code.
+accounts:
+  sales:       { qbo: "Sales",                  xero: "200" }
+  discounts:   { qbo: "Sales:Discounts",        xero: "205" }
+  shipping:    { qbo: "Shipping Income",        xero: "210" }
+  sales_tax:   { qbo: "Sales Tax Payable",      xero: "820" }
+  refunds:     { qbo: "Sales:Refunds",          xero: "206" }
+  fees:        { qbo: "Merchant Fees",          xero: "404" }
+  chargebacks: { qbo: "Chargebacks",            xero: "405" }
+  adjustments: { qbo: "Processor Adjustments",  xero: "406" }
+
+sources:
+  - id: hearthwood
+    name: Hearthwood Coffee
+    kind: shopify_payments
+    code: HW
+    timezone: America/New_York
+    deposit_match: "SHOPIFY"
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Hearthwood", xero: "611" }
+    class: Hearthwood Coffee
+
+  - id: dew-theory
+    name: Dew Theory
+    kind: shopify_payments
+    code: DT
+    timezone: America/Los_Angeles
+    deposit_match: "SHOPIFY"
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Dew Theory", xero: "612" }
+    class: Dew Theory
+
+  - id: tangent-tonic
+    name: Tangent Tonic
+    kind: shopify_payments
+    code: TT
+    timezone: America/Chicago
+    deposit_match: "SHOPIFY"
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Tangent Tonic", xero: "613" }
+    class: Tangent Tonic
+
+  - id: hearthwood-club
+    name: Hearthwood Coffee Club
+    kind: stripe
+    code: HCC
+    timezone: America/New_York
+    deposit_match: "STRIPE"
+    clearing: { qbo: "Payment Processor Clearing:Stripe - Coffee Club", xero: "614" }
+    class: Hearthwood Coffee
+
+export:
+  qbo:  { date_format: MM/DD/YYYY }
+  xero: { date_format: MM/DD/YYYY, tax_rate: "" }   # US org; set tax_rate to a name from your Tax Rates list if Xero asks for one

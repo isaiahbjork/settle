@@ -1,0 +1,33 @@
+{
+  "name": "settle",
+  "version": "0.1.0",
+  "description": "Shopify Payments and Stripe payouts tied to the bank deposit, split into journal entries for QuickBooks Online or Xero, with a month-end tie-out to the cent.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "settle": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "sample": "tsx src/cli.ts sample",
+    "settle": "tsx src/cli.ts",
+    "site": "tsx scripts/build-site.ts"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "1.5.6-r.2",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.12",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

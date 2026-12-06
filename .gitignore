@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+_site/
+.env
+*.duckdb
+*.duckdb.wal
+# a run's working files: plans, approvals, exports and the export ledger
+out/
+data/live/
