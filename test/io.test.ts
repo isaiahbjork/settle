@@ -1,10 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseBooks } from '../src/config.js';
 import { loadStatements, parseBankCsv, parseOfx } from '../src/io/bank.js';
 import { checkMapping, parseChart } from '../src/io/coa.js';
-import { books, tempDir } from './helpers.js';
+import { books, ROOT, tempDir } from './helpers.js';
 
 const SGML = `OFXHEADER:100
 DATA:OFXSGML
@@ -85,6 +85,11 @@ describe('chart of accounts', () => {
 });
 
 describe('books.yml', () => {
+  it('ships an example that parses', () => {
+    const b = parseBooks(readFileSync(join(ROOT, 'books.example.yml'), 'utf8'), join(ROOT, 'books.example.yml'));
+    expect(b.sources.map((s) => s.kind)).toEqual(['shopify_payments', 'stripe']);
+  });
+
   it('reports every problem with its path', () => {
     const base = `company: X\ncurrency: USD\ndata: d\nbank: { files: [b.ofx] }\naccounts: ${JSON.stringify(books().accounts)}\n`;
     let n = 0;

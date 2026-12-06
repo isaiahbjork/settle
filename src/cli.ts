@@ -4,7 +4,7 @@
  * into journal entries a person approves, exported for QuickBooks Online or
  * Xero, with a month-end tie-out to the cent. Read-only toward every system.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadBooks, type Books } from './config.js';
@@ -57,6 +57,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'sample') return sample();
 
   const books = loadBooks(resolve(values.books!));
+  const env = join(dirname(books.file), '.env');
+  if (existsSync(env)) process.loadEnvFile(env); // tokens for `settle sync`, beside books.yml
   const period = () => {
     if (!values.period) throw new Error(`--period is required (a month like 2026-11)`);
     return values.period;

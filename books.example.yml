@@ -1,0 +1,48 @@
+# A starting point for your own books. Copy to books.yml, fill in, then: settle check
+# A bookkeeper should review the account mapping; settle applies it as written.
+
+company: Your Company LLC
+currency: USD
+data: data/live                          # settle sync writes here, one folder per source
+
+bank:
+  files: [bank/checking-2026-q4.csv]     # OFX/QFX downloads work too
+  csv:                                   # only for CSV statements: your bank's column names
+    date: Date
+    description: Description
+    amount: Amount                       # or credit: and debit: columns
+    date_format: MM/DD/YYYY
+  window: 3
+
+chart_of_accounts: bank/account-list.csv # QuickBooks: Reports > Account List > Export to CSV
+
+accounts:
+  sales:       { qbo: "Sales",                  xero: "200" }
+  discounts:   { qbo: "Sales:Discounts",        xero: "205" }
+  shipping:    { qbo: "Shipping Income",        xero: "210" }
+  sales_tax:   { qbo: "Sales Tax Payable",      xero: "820" }
+  refunds:     { qbo: "Sales:Refunds",          xero: "206" }
+  fees:        { qbo: "Merchant Fees",          xero: "404" }
+  chargebacks: { qbo: "Chargebacks",            xero: "405" }
+  adjustments: { qbo: "Processor Adjustments",  xero: "406" }
+
+sources:
+  - id: my-store                         # token in the environment as SHOPIFY_TOKEN_MY_STORE
+    name: My Store
+    kind: shopify_payments
+    code: MS
+    shop: my-store.myshopify.com
+    timezone: America/New_York           # the store's timezone (Settings > General)
+    deposit_match: "SHOPIFY"
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments", xero: "610" }
+
+  - id: subscriptions                    # key in the environment as STRIPE_API_KEY
+    name: Subscriptions
+    kind: stripe
+    code: SUB
+    deposit_match: "STRIPE"
+    clearing: { qbo: "Payment Processor Clearing:Stripe", xero: "611" }
+
+export:
+  qbo:  { date_format: MM/DD/YYYY }
+  xero: { date_format: MM/DD/YYYY, tax_rate: "" }
