@@ -41,6 +41,11 @@ const Source = z
     accounts: Accounts.partial().optional(),
     /** Shopify: the store's myshopify.com domain, for `settle sync`. */
     shop: z.string().regex(/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/, 'must be a myshopify.com domain').optional(),
+    /**
+     * A charge with no order or invoice behind it (Stripe Checkout, Payment Links):
+     * hold the payout's entry (default; its tax can't be split), or book it all to sales and ask for a review.
+     */
+    charges_without_order: z.enum(['hold', 'sales']).default('hold'),
     /** Timezone the processor reports dates in (Shopify: the store's). */
     timezone: z.string().default('America/New_York'),
   })
@@ -77,6 +82,8 @@ const Books = z
         window: z.number().int().min(0).max(10).default(3),
       })
       .strict(),
+    /** Where exported entries are recorded, so nothing is exported twice. Keep it with books.yml (commit it). */
+    ledger: z.string().min(1).default('exported.jsonl'),
     /** QuickBooks chart of accounts (Account List report exported to CSV). Every mapped account must be in it. */
     chart_of_accounts: z.string().min(1).optional(),
     accounts: Accounts,
@@ -105,6 +112,7 @@ export interface Books extends BooksFile {
   dataDir: string;
   bankFiles: string[];
   chartFile: string | null;
+  ledgerFile: string;
   file: string;
 }
 
@@ -143,6 +151,7 @@ export function parseBooks(text: string, file: string): Books {
     dataDir: resolve(dir, b.data),
     bankFiles: b.bank.files.map((f) => resolve(dir, f)),
     chartFile: b.chart_of_accounts ? resolve(dir, b.chart_of_accounts) : null,
+    ledgerFile: resolve(dir, b.ledger),
   };
 }
 

@@ -217,18 +217,18 @@ export function generateSample(): Sample {
     if (store.id === 'hearthwood') {
       const o = paidByCard('2026-09-10');
       // Shopify withdraws the disputed amount and its $15 fee as two transactions, and returns both when the dispute is won.
-      const dispute: Txn = { id: txnId(), payoutId: '', type: 'dispute', date: '2026-09-22', availableOn: '2026-09-22', amount: -o.total, fee: 0, orderId: o.id, refundId: '', relatedId: '', description: 'Chargeback: product not received' };
+      const dispute: Txn = { id: txnId(), payoutId: '', type: 'dispute', date: '2026-09-22', availableOn: '2026-09-22', amount: -o.total, fee: 0, orderId: o.id, refundId: '', relatedId: '97100411', description: 'Chargeback: product not received' };
       extra.push(
         dispute,
-        { id: txnId(), payoutId: '', type: 'chargeback_fee', date: '2026-09-22', availableOn: '2026-09-22', amount: -1500, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.id, description: 'Chargeback fee' },
-        { id: txnId(), payoutId: '', type: 'dispute_reversal', date: '2026-10-20', availableOn: '2026-10-20', amount: o.total, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.id, description: 'Chargeback won' },
-        { id: txnId(), payoutId: '', type: 'chargeback_fee_refund', date: '2026-10-20', availableOn: '2026-10-20', amount: 1500, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.id, description: 'Chargeback fee returned' },
+        { id: txnId(), payoutId: '', type: 'chargeback_fee', date: '2026-09-22', availableOn: '2026-09-22', amount: -1500, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.relatedId, description: 'Chargeback fee' },
+        { id: txnId(), payoutId: '', type: 'dispute_reversal', date: '2026-10-20', availableOn: '2026-10-20', amount: o.total, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.relatedId, description: 'Chargeback won' },
+        { id: txnId(), payoutId: '', type: 'chargeback_fee_refund', date: '2026-10-20', availableOn: '2026-10-20', amount: 1500, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.relatedId, description: 'Chargeback fee returned' },
       );
     }
     if (store.id === 'dew-theory') {
       const o = paidByCard('2026-10-28');
-      const dispute: Txn = { id: txnId(), payoutId: '', type: 'dispute', date: '2026-11-12', availableOn: '2026-11-12', amount: -o.total, fee: 0, orderId: o.id, refundId: '', relatedId: '', description: 'Chargeback: fraudulent' };
-      extra.push(dispute, { id: txnId(), payoutId: '', type: 'chargeback_fee', date: '2026-11-12', availableOn: '2026-11-12', amount: -1500, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.id, description: 'Chargeback fee' });
+      const dispute: Txn = { id: txnId(), payoutId: '', type: 'dispute', date: '2026-11-12', availableOn: '2026-11-12', amount: -o.total, fee: 0, orderId: o.id, refundId: '', relatedId: '97100587', description: 'Chargeback: fraudulent' };
+      extra.push(dispute, { id: txnId(), payoutId: '', type: 'chargeback_fee', date: '2026-11-12', availableOn: '2026-11-12', amount: -1500, fee: 0, orderId: o.id, refundId: '', relatedId: dispute.relatedId, description: 'Chargeback fee' });
     }
     if (store.id === 'tangent-tonic') {
       extra.push({ id: txnId(), payoutId: '', type: 'adjustment', date: '2026-11-05', availableOn: '2026-11-05', amount: 985, fee: 0, orderId: '', refundId: '', relatedId: '', description: 'Processing fee refund' });
@@ -368,6 +368,7 @@ export function sampleFiles(sample: Sample = generateSample()): Map<string, stri
         s.orders.map((o) => ({ order_id: o.id, name: o.name, date: o.date, subtotal: d(o.subtotal), discounts: d(o.discounts), shipping: d(o.shipping), tax: d(o.tax), total: d(o.total), gateways: o.gateways })),
       ),
     );
+    files.set(`${id}/sync.json`, JSON.stringify({ from: SAMPLE.start, to: SAMPLE.end }) + '\n');
     files.set(
       `${id}/refunds.csv`,
       toCsv(['refund_id', 'order_id', 'date', 'amount', 'tax', 'shipping'], [...s.refunds].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).map((r) => ({ refund_id: r.id, order_id: r.orderId, date: r.date, amount: d(r.amount), tax: d(r.tax), shipping: d(r.shipping) }))),
@@ -424,7 +425,8 @@ Payment Processor Clearing:Shopify Payments - Tangent Tonic,Other Current Asset,
 Payment Processor Clearing:Stripe - Coffee Club,Other Current Asset,Other Current Assets,,
 Inventory Asset,Other Current Asset,Inventory,,
 Business Card,Credit Card,Credit Card,,
-Sales Tax Payable,Other Current Liability,Sales Tax Payable,,
+Sales Tax Payable,Other Current Liability,Sales Tax Payable,Managed by automated sales tax,
+Sales Tax Collected - Online,Other Current Liability,Other Current Liabilities,Collected through Shopify Payments and Stripe,
 Shopify Capital Advance,Long Term Liability,Notes Payable,,
 Sales,Income,Sales of Product Income,,
 Sales:Discounts,Income,Discounts/Refunds Given,,

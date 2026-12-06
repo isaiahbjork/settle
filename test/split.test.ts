@@ -56,8 +56,8 @@ describe('one payout -> one entry', () => {
 
   it('books chargebacks, their fees (in the transaction or apart), and a won dispute', () => {
     const o = order({ id: 'o1', subtotal: 10000 });
-    const d = txn({ type: 'dispute', amount: -10000, orderId: 'o1' });
-    const f = txn({ type: 'chargeback_fee', amount: -1500, relatedId: d.id });
+    const d = txn({ type: 'dispute', amount: -10000, orderId: 'o1', relatedId: 'dp_1' });
+    const f = txn({ type: 'chargeback_fee', amount: -1500, relatedId: 'dp_1' });
     const won = txn({ type: 'dispute_reversal', amount: 4000, fee: -1500, relatedId: 'dp_1' });
     const ctx = { books: b, source: shop, data: data({ orders: [o], txns: [d, f, won] }) };
     const { entry, exceptions } = buildEntry(ctx, payout(-10000 - 1500 + 5500), [d, f, won]);

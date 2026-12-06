@@ -10,13 +10,11 @@
  * Manual payouts can't be listed by payout (Stripe only supports that filter
  * for automatic payouts), so they are skipped with a warning.
  */
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { z } from 'zod';
 import type { Source } from '../config.js';
-import { toCsv } from '../io/csv.js';
-import { COLUMNS } from '../model.js';
+import { localDate } from '../dates.js';
 import { mulDiv, toDecimal } from '../money.js';
+import { writeSource } from './files.js';
 
 export const STRIPE_API_VERSION = '2025-03-31.basil';
 
@@ -34,7 +32,7 @@ export function stripeApi(opts: { key: string; fetch?: typeof fetch; sleep?: (ms
     const url = `https://api.stripe.com${path}${qs.size ? `?${qs}` : ''}`;
     for (let attempt = 0; ; attempt++) {
       const res = await doFetch(url, { method: 'GET', headers: { authorization: `Bearer ${opts.key}`, 'stripe-version': STRIPE_API_VERSION } });
-      if (res.status === 429 && attempt < 5) {
+      if ((res.status === 429 || res.status >= 500) && attempt < 5) {
         await sleep(2 ** attempt * 500);
         continue;
       }
@@ -95,7 +93,8 @@ export const StripeInvoice = z.object({
 type StripeInvoice = z.infer<typeof StripeInvoice>;
 type StripeBalanceTxn = z.infer<typeof StripeBalanceTxn>;
 
-const day = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 10);
+/** A Stripe timestamp as a date in the source's timezone (arrival dates are midnight UTC, so they stay in UTC). */
+const day = (unix: number, timeZone = 'UTC') => localDate(new Date(unix * 1000).toISOString(), timeZone);
 const unix = (date: string) => String(Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000));
 const idOf = (x: StripeBalanceTxn['source']) => (x == null ? '' : typeof x === 'string' ? x : x.id);
 
@@ -108,6 +107,7 @@ export function txnType(t: StripeBalanceTxn): string {
   if (t.type === 'payout_failure' || t.type === 'payout_cancel') return 'payout_failure';
   if (t.reporting_category === 'dispute') return 'dispute';
   if (t.reporting_category === 'dispute_reversal') return 'dispute_reversal';
+  if (t.reporting_category === 'fee') return 'processor_fee'; // Billing, Radar, Tax and other Stripe fees
   if (t.type === 'adjustment') return 'adjustment';
   return t.type;
 }
@@ -121,12 +121,12 @@ function parts(inv: StripeInvoice) {
   };
 }
 
-export function mapInvoice(inv: StripeInvoice): Record<string, string> {
+export function mapInvoice(inv: StripeInvoice, timeZone = 'UTC'): Record<string, string> {
   const { discounts, tax, shipping } = parts(inv);
   return {
     order_id: inv.id,
     name: inv.number ?? inv.id,
-    date: day(inv.created),
+    date: day(inv.created, timeZone),
     subtotal: toDecimal(inv.total - shipping - tax + discounts),
     discounts: toDecimal(discounts),
     shipping: toDecimal(shipping),
@@ -138,6 +138,7 @@ export function mapInvoice(inv: StripeInvoice): Record<string, string> {
 
 export async function syncStripe(source: Source, dir: string, window: { since: string; until: string }, get?: StripeGet): Promise<{ payouts: number; txns: number; orders: number }> {
   get ??= stripeApi({ key: process.env.STRIPE_API_KEY ?? '' });
+  const tz = source.timezone;
   const range = (field: string, from: string, to: string) => ({ [`${field}[gte]`]: unix(from), [`${field}[lt]`]: String(Number(unix(to)) + 86_400) });
 
   const all = await listAll(get, '/v1/payouts', StripePayout, range('arrival_date', window.since, window.until));
@@ -194,29 +195,27 @@ export async function syncStripe(source: Source, dir: string, window: { since: s
         // Stripe refunds don't carry tax; it is taken in the invoice's proportions.
         const p = parts(inv);
         const paid = -t.amount;
-        refunds.push({ refund_id: refundId, order_id: order, date: day(t.created), amount: toDecimal(paid), tax: toDecimal(mulDiv(p.tax, paid, inv.total)), shipping: toDecimal(mulDiv(p.shipping, paid, inv.total)) });
+        refunds.push({ refund_id: refundId, order_id: order, date: day(t.created, tz), amount: toDecimal(paid), tax: toDecimal(mulDiv(p.tax, paid, inv.total)), shipping: toDecimal(mulDiv(p.shipping, paid, inv.total)) });
       }
     }
     rows.push({
       txn_id: t.id,
       payout_id: payout,
       type,
-      date: day(t.created),
+      date: day(t.created, tz),
       amount: toDecimal(t.amount),
       fee: toDecimal(t.fee),
       net: toDecimal(t.net),
       order_id: order,
       refund_id: refundId,
-      related_id: type === 'payout_failure' || type === 'dispute_reversal' ? idOf(t.source) : '',
+      // payout_failure: the failed payout; dispute and dispute_reversal: the dispute (their source objects)
+      related_id: ['payout_failure', 'dispute', 'dispute_reversal'].includes(type) ? idOf(t.source) : '',
       description: t.description ?? '',
     });
   }
 
   const payoutRows = payouts.map((p) => ({ payout_id: p.id, date: day(p.arrival_date), status: STATUS[p.status]!, amount: toDecimal(p.amount) }));
-  const orderRows = [...invoices.values()].filter((i) => i.status === 'paid' || [...byIntent.values()].includes(i.id)).map(mapInvoice);
-  writeFileSync(join(dir, 'payouts.csv'), toCsv([...COLUMNS.payouts], payoutRows));
-  writeFileSync(join(dir, 'transactions.csv'), toCsv([...COLUMNS.transactions], rows));
-  writeFileSync(join(dir, 'orders.csv'), toCsv([...COLUMNS.orders], orderRows));
-  writeFileSync(join(dir, 'refunds.csv'), toCsv([...COLUMNS.refunds], refunds));
+  const orderRows = [...invoices.values()].filter((i) => i.status === 'paid' || [...byIntent.values()].includes(i.id)).map((i) => mapInvoice(i, tz));
+  writeSource(dir, { from: window.since, to: window.until }, { payouts: payoutRows, transactions: rows, orders: orderRows, refunds });
   return { payouts: payoutRows.length, txns: rows.length, orders: orderRows.length };
 }

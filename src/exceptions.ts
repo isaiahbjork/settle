@@ -22,6 +22,7 @@ export const EXCEPTION_KINDS = {
   // lines
   refund_without_order: 'Refund with no order',
   charge_without_order: 'Charge with no order',
+  charge_order_mismatch: "Charge doesn't match its order",
   chargeback: 'Chargeback',
   chargeback_won: 'Chargeback won',
   partial_payment: 'Order paid partly another way',

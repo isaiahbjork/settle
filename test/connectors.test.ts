@@ -1,5 +1,5 @@
 /**
- * Both connectors end to end against fake transports. The payloads are fixtures
+ * Both connectors end to end against stub transports. The payloads are fixtures
  * built from Shopify's and Stripe's API reference (field names and shapes as
  * documented), not recorded traffic: no live payouts have been read.
  */
@@ -79,6 +79,28 @@ describe('Shopify Payments connector', () => {
     expect(d.orders.get('5001')).toMatchObject({ date: '2026-11-01', subtotal: 5000, discounts: 500, shipping: 595, tax: 360, total: 5455 });
     expect(d.orders.get('5002')).toMatchObject({ date: '2026-11-01', gateways: 'paypal' }); // 01:30 UTC is the evening before in New York
     expect(d.refunds.get('77')).toMatchObject({ amount: 880, tax: 80, shipping: 0 });
+  });
+
+  it('merges a second sync into the first, and halves order batches Shopify says cost too much', async () => {
+    const source = { ...books().sources[0]!, timezone: 'America/New_York' };
+    const dir = tempDir();
+    const batches: number[] = [];
+    const api = async (query: string, variables?: Record<string, unknown>) => {
+      const op = /query (\w+)/.exec(query)![1]!;
+      if (op === 'Orders') {
+        const ids = variables!.ids as string[];
+        batches.push(ids.length);
+        if (ids.length > 1) return { errors: [{ message: 'Query cost is 1,450, which exceeds the single query max cost limit (1000).', extensions: { code: 'MAX_COST_EXCEEDED' } }] };
+        return { data: { nodes: (SHOPIFY.Orders!.data as { nodes: { id: string }[] }).nodes.filter((n) => n.id === ids[0]) } };
+      }
+      return SHOPIFY[op]!;
+    };
+    await syncShopify(source, dir, { since: '2026-11-01', until: '2026-11-15' }, api);
+    expect(batches).toEqual([2, 1, 1]);
+    await syncShopify(source, dir, { since: '2026-11-16', until: '2026-11-30' }, api);
+    const d = loadSource(dir, 'shop');
+    expect(d.window).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(d.payouts).toHaveLength(2); // the same payouts read twice are kept once
   });
 
   it('refuses mutations and explains missing scopes', async () => {

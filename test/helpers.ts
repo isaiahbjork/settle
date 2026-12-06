@@ -46,6 +46,7 @@ export function order(p: Partial<Order> & Pick<Order, 'id' | 'subtotal'>): Order
 
 export function data(p: { payouts?: Payout[]; txns?: Txn[]; orders?: Order[]; refunds?: Refund[] }): SourceData {
   return {
+    window: null,
     payouts: p.payouts ?? [],
     txns: p.txns ?? [],
     orders: new Map((p.orders ?? []).map((o) => [o.id, o])),

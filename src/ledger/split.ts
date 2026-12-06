@@ -117,28 +117,35 @@ export function buildEntry(ctx: Ctx, payout: Payout, txns: Txn[]): { entry: Entr
   };
   const orderName = (t: Txn) => data.orders.get(t.orderId)?.name ?? (t.orderId || 'no order');
   /** A dispute's fee: in the transaction (Stripe) or a chargeback_fee transaction of its own (Shopify). */
-  const feeOf = (t: Txn) => t.fee || -(txns.find((f) => f.type === 'chargeback_fee' && f.relatedId === t.id)?.amount ?? 0);
+  const feeOf = (t: Txn) => t.fee || -(txns.find((f) => f.type === 'chargeback_fee' && t.relatedId && f.relatedId === t.relatedId)?.amount ?? 0);
 
   for (const t of txns) {
     switch (t.type) {
       case 'charge': {
         const o = data.orders.get(t.orderId);
         if (!o) {
+          const asSales = source.charges_without_order === 'sales';
           ex({
             kind: 'charge_without_order',
-            severity: 'hold',
+            severity: asSales ? 'review' : 'hold',
             refs: [t.id, t.orderId].filter(Boolean),
             date: t.date,
             amount: t.amount,
-            message: `Charge ${t.id} for ${formatUsd(t.amount)} points at order ${t.orderId || '(none)'}, which isn't in orders.csv, so its sales tax can't be split out.`,
-            action: 'Sync orders again (or widen --since) so the order is read, then re-run plan.',
+            message: t.orderId
+              ? `Charge ${t.id} for ${formatUsd(t.amount)} points at order ${t.orderId}, which isn't in orders.csv, so its sales tax can't be split out.${asSales ? ' Booked in full to Sales.' : ''}`
+              : `Charge ${t.id} for ${formatUsd(t.amount)} has no order or invoice behind it${t.description ? ` ("${t.description}")` : ''}, so its sales tax can't be split out.${asSales ? ' Booked in full to Sales.' : ''}`,
+            action: t.orderId
+              ? 'Sync orders again (or widen --since) so the order is read, then re-run plan.'
+              : asSales
+                ? 'If the sale carried sales tax, move that part to the sales tax account after import.'
+                : "If this source takes payments without invoices (Checkout, Payment Links), set charges_without_order: sales for it in books.yml, or add the sale's tax by hand.",
           });
           add('Sales', -t.amount, t);
         } else {
           if (t.amount !== o.total) {
             if (t.amount > o.total || t.amount <= 0) {
               ex({
-                kind: 'charge_without_order',
+                kind: 'charge_order_mismatch',
                 severity: 'hold',
                 refs: [t.id, o.id],
                 date: t.date,
@@ -188,7 +195,7 @@ export function buildEntry(ctx: Ctx, payout: Payout, txns: Txn[]): { entry: Entr
             date: t.date,
             amount: t.amount,
             message: `Refund ${t.id} for ${formatUsd(paid)} has no order or invoice behind it${t.description ? ` ("${t.description}")` : ''}. Booked in full to Refunds; no sales tax taken out.`,
-            action: 'Find what was refunded. If the original sale carried sales tax, move that part to Sales Tax Payable after import.',
+            action: 'Find what was refunded. If the original sale carried sales tax, move that part to the sales tax account after import.',
           });
         }
         add('Refunds', paid - tax - shipping, t);
@@ -227,6 +234,11 @@ export function buildEntry(ctx: Ctx, payout: Payout, txns: Txn[]): { entry: Entr
       }
       case 'chargeback_fee': {
         add('Chargeback fees', -t.amount, t);
+        add('Processing fees', t.fee, t);
+        break;
+      }
+      case 'processor_fee': {
+        add('Processing fees', -t.amount, t);
         add('Processing fees', t.fee, t);
         break;
       }

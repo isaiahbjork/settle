@@ -8,14 +8,11 @@
  * read_orders and read_all_orders (orders older than 60 days). Never sends a mutation.
  * The transport (throttle-aware retries, readable errors) is shop-metrics-mcp's.
  */
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { z } from 'zod';
 import type { Source } from '../config.js';
 import { localDate } from '../dates.js';
-import { toCsv } from '../io/csv.js';
-import { COLUMNS } from '../model.js';
 import { toCents, toDecimal } from '../money.js';
+import { writeSource } from './files.js';
 
 export const SHOPIFY_API_VERSION = '2026-10';
 
@@ -26,7 +23,15 @@ export interface GraphQLResponse {
 }
 export type GraphQL = (query: string, variables?: Record<string, unknown>) => Promise<GraphQLResponse>;
 
-export class ShopifyError extends Error {}
+export class ShopifyError extends Error {
+  constructor(
+    message: string,
+    /** The GraphQL error code (THROTTLED, ACCESS_DENIED, MAX_COST_EXCEEDED, ...), when there is one. */
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
 
@@ -67,7 +72,7 @@ async function run<T>(api: GraphQL, schema: z.ZodType<T>, query: string, variabl
   if (res.errors?.length) {
     const denied = res.errors.find((e) => e.extensions?.code === 'ACCESS_DENIED');
     if (denied) throw new ShopifyError(`${denied.message} The token needs read_shopify_payments_payouts, read_orders and read_all_orders.`);
-    throw new ShopifyError(`Shopify GraphQL error: ${res.errors.map((e) => e.message).join('; ')}`);
+    throw new ShopifyError(`Shopify GraphQL error: ${res.errors.map((e) => e.message).join('; ')}`, res.errors[0]?.extensions?.code);
   }
   const parsed = schema.safeParse(res.data);
   if (!parsed.success) throw new ShopifyError(`Unexpected response shape from Shopify: ${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message}`);
@@ -120,7 +125,7 @@ export const ORDERS_QUERY = `query Orders($ids: [ID!]!) {
       refunds {
         id legacyResourceId createdAt
         totalRefundedSet { shopMoney { amount } }
-        refundLineItems(first: 100) { nodes { totalTaxSet { shopMoney { amount } } } }
+        refundLineItems(first: 50) { pageInfo { hasNextPage } nodes { totalTaxSet { shopMoney { amount } } } }
         refundShippingLines(first: 10) { nodes { subtotalAmountSet { shopMoney { amount } } taxAmountSet { shopMoney { amount } } } }
       }
     }
@@ -171,7 +176,7 @@ export const OrderNode = z.object({
       legacyResourceId: z.string(),
       createdAt: z.string(),
       totalRefundedSet: ShopMoney,
-      refundLineItems: z.object({ nodes: z.array(z.object({ totalTaxSet: ShopMoney })) }),
+      refundLineItems: z.object({ pageInfo: z.object({ hasNextPage: z.boolean() }).optional(), nodes: z.array(z.object({ totalTaxSet: ShopMoney })) }),
       refundShippingLines: z.object({ nodes: z.array(z.object({ subtotalAmountSet: ShopMoney, taxAmountSet: ShopMoney })) }),
     }),
   ),
@@ -324,23 +329,34 @@ export async function syncShopify(source: Source, dir: string, window: { since: 
   } while (cursor);
   for (const t of nodes) if (t.associatedOrder) ids.add(t.associatedOrder.id);
 
+  // Orders in batches sized to Shopify's 1,000-point query cost limit: start at 10, halve when a batch is refused.
   const orders: Record<string, string>[] = [];
   const refunds: Record<string, string>[] = [];
   const all = [...ids];
-  for (let i = 0; i < all.length; i += 50) {
-    const data = await run(api, z.object({ nodes: z.array(OrderNode.nullable()) }), ORDERS_QUERY, { ids: all.slice(i, i + 50) });
+  let size = 10;
+  for (let i = 0; i < all.length; ) {
+    const batch = all.slice(i, i + size);
+    let data: { nodes: (OrderNode | null)[] };
+    try {
+      data = await run(api, z.object({ nodes: z.array(OrderNode.nullable()) }), ORDERS_QUERY, { ids: batch });
+    } catch (err) {
+      if (err instanceof ShopifyError && err.code === 'MAX_COST_EXCEEDED' && batch.length > 1) {
+        size = Math.max(1, Math.floor(batch.length / 2));
+        continue;
+      }
+      throw err;
+    }
     for (const o of data.nodes) {
       if (!o) continue;
+      if (o.refunds.some((r) => r.refundLineItems.pageInfo?.hasNextPage)) console.warn(`${source.id}: order ${o.name} has a refund with more than 50 lines; its refunded tax is read from the first 50.`);
       const m = mapOrder(o, tz);
       orders.push(m.order);
       refunds.push(...m.refunds);
     }
+    i += batch.length;
   }
   const txns = mapTransactions(nodes, new Set(payouts.map((p) => p.payout_id!)), refunds, tz);
 
-  writeFileSync(join(dir, 'payouts.csv'), toCsv([...COLUMNS.payouts], payouts));
-  writeFileSync(join(dir, 'transactions.csv'), toCsv([...COLUMNS.transactions], txns));
-  writeFileSync(join(dir, 'orders.csv'), toCsv([...COLUMNS.orders], orders));
-  writeFileSync(join(dir, 'refunds.csv'), toCsv([...COLUMNS.refunds], refunds));
+  writeSource(dir, { from: window.since, to: window.until }, { payouts, transactions: txns, orders, refunds });
   return { payouts: payouts.length, txns: txns.length, orders: orders.length };
 }

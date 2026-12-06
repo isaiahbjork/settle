@@ -6,6 +6,7 @@
  *   <data>/<source>/transactions.csv   balance transactions, each tagged with its payout
  *   <data>/<source>/orders.csv         what each charge paid for (Shopify orders, Stripe invoices)
  *   <data>/<source>/refunds.csv        the tax and shipping inside each refund
+ *   <data>/<source>/sync.json          the dates the files cover: {"from": "2026-08-25", "to": "2026-12-04"}
  *
  * Amounts in the files are decimal strings ("1234.56"); in memory they are integer cents.
  */
@@ -28,10 +29,11 @@ export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
  *   dispute_reversal  a dispute won: the amount (and Stripe's fee) returned
  *   chargeback_fee    Shopify's chargeback fee, a transaction of its own
  *   chargeback_fee_refund  that fee returned
+ *   processor_fee     the processor's own charge taken from the balance (Stripe Billing, Radar, Tax)
  *   adjustment        processor corrections and credits
  *   payout_failure    a failed payout's money coming back into the balance
  */
-export const TXN_TYPES = ['charge', 'refund', 'dispute', 'dispute_reversal', 'chargeback_fee', 'chargeback_fee_refund', 'adjustment', 'payout_failure'] as const;
+export const TXN_TYPES = ['charge', 'refund', 'dispute', 'dispute_reversal', 'chargeback_fee', 'chargeback_fee_refund', 'processor_fee', 'adjustment', 'payout_failure'] as const;
 export type TxnType = (typeof TXN_TYPES)[number];
 
 export interface Payout {
@@ -55,7 +57,11 @@ export interface Txn {
   net: Cents;
   orderId: string;
   refundId: string;
-  /** For payout_failure: the payout that failed. For dispute_reversal: the dispute. */
+  /**
+   * For payout_failure: the payout that failed. For dispute, dispute_reversal,
+   * chargeback_fee and chargeback_fee_refund: the processor's dispute id, which
+   * ties a chargeback to its fee and its reversal.
+   */
   relatedId: string;
   description: string;
 }
@@ -86,6 +92,8 @@ export interface Refund {
 }
 
 export interface SourceData {
+  /** The dates the data was read for (sync.json), when known. */
+  window: { from: string; to: string } | null;
   payouts: Payout[];
   txns: Txn[];
   orders: Map<string, Order>;
@@ -189,7 +197,14 @@ export function loadSource(dir: string, source: string): SourceData {
   for (const [i, t] of txns.entries()) {
     if (t.payoutId && !ids.has(t.payoutId)) throw new Error(`${at('transactions.csv', i)}: payout ${t.payoutId} is not in payouts.csv`);
   }
-  return { payouts, txns, orders, refunds };
+  const windowFile = join(dir, 'sync.json');
+  let window: SourceData['window'] = null;
+  if (existsSync(windowFile)) {
+    const w = z.object({ from: date(windowFile), to: date(windowFile) }).safeParse(JSON.parse(readFileSync(windowFile, 'utf8')));
+    if (!w.success) throw new Error(`${windowFile}: ${w.error.issues[0]?.message}`);
+    window = w.data;
+  }
+  return { window, payouts, txns, orders, refunds };
 }
 
 export interface BankLine {
