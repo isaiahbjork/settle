@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Books } from './config.js';
 import { monthRange } from './dates.js';
-import type { Cents } from './money.js';
+import { formatUsd, type Cents } from './money.js';
 
 export interface Check {
   name: string;
@@ -311,47 +311,70 @@ export async function tieOut(books: Books, period: string, planDir: string): Pro
       };
     });
 
-    const usd = (c: number) => (c / 100).toFixed(2);
-    const offBy = (list: string[]) => (list.length ? `off: ${list.join('; ')}` : 'every source ties');
+    const [size] = await rows(
+      conn,
+      `SELECT (SELECT count(*) FROM booked WHERE ${inP('paid_out')}) AS txns,
+              (SELECT count(*) FROM splits) AS splits,
+              (SELECT count(*) FROM lines) AS lines,
+              (SELECT coalesce(sum(amount), 0) FROM lines WHERE amount > 0) AS debits`,
+      P,
+    );
+    const usd = formatUsd;
+    const total = (f: (s: SourceTie) => number) => sources.reduce((a, s) => a + f(s), 0);
+    const sumCol = (col: string) => recomputed.reduce((a, r) => a + num(r[col]), 0);
+    const off = (list: string[]) => `off: ${list.join('; ')}`;
+    const clearingParts = [
+      [total((s) => s.clearing.depositedAfter), 'deposited after month end'],
+      [total((s) => s.clearing.noDeposit), 'with no deposit'],
+      [total((s) => s.clearing.short), 'short'],
+      [total((s) => s.clearing.failed), 'failed, not yet returned'],
+    ] as const;
+    const taxGap = total((s) => s.tax.reportBasis) - total((s) => s.tax.booked);
+    const badPE = sources.filter((s) => s.payouts.total !== s.entries.total || s.payouts.n !== s.entries.n);
+    const badRec = recomputed.filter((r) => num(r.rf) !== num(r.lf) || num(r.rc) !== num(r.lc) || num(r.rr) !== num(r.lr) || num(r.rb) !== num(r.lb));
     const checks: Check[] = [
       {
         name: 'Payouts = entries',
-        ok: sources.every((s) => s.payouts.total === s.entries.total && s.payouts.n === s.entries.n),
-        detail: offBy(sources.filter((s) => s.payouts.total !== s.entries.total || s.payouts.n !== s.entries.n).map((s) => `${s.source} payouts ${usd(s.payouts.total)} vs entries ${usd(s.entries.total)}`)),
+        ok: badPE.length === 0,
+        detail: badPE.length
+          ? off(badPE.map((s) => `${s.source} ${s.payouts.n} payouts ${usd(s.payouts.total)} vs ${s.entries.n} entries ${usd(s.entries.total)}`))
+          : `${total((s) => s.payouts.n)} payouts, ${usd(total((s) => s.payouts.total))}; ${total((s) => s.entries.n)} entries, ${usd(total((s) => s.entries.total))}`,
       },
       {
         name: 'Every entry balances',
         ok: unbalanced.length === 0,
-        detail: unbalanced.length ? `${unbalanced.length} entries don't balance: ${unbalanced.slice(0, 5).map((r) => r.journal_no).join(', ')}` : `debits = credits in all ${sources.reduce((a, s) => a + s.entries.n, 0)} entries`,
+        detail: unbalanced.length ? off(unbalanced.slice(0, 5).map((r) => `${r.journal_no} by ${usd(num(r.off))}`)) : `debits = credits = ${usd(num(size!.debits))} over ${num(size!.lines)} lines`,
       },
       {
         name: 'Every transaction booked in full',
         ok: unbooked.length === 0,
-        detail: unbooked.length ? `${unbooked.length} transactions not fully booked: ${unbooked.slice(0, 5).map((r) => r.txn_id).join(', ')}` : 'each raw transaction\'s net is in its entry, to the cent',
+        detail: unbooked.length ? off(unbooked.slice(0, 5).map((r) => `${r.txn_id} (${usd(num(r.net))}, booked ${usd(-num(r.booked))})`)) : `all ${num(size!.txns).toLocaleString('en-US')} raw transactions in this month's payouts, to the cent`,
       },
       {
         name: 'Every line is the sum of its splits',
         ok: strayLines.length === 0,
-        detail: strayLines.length ? `${strayLines.length} lines differ: ${strayLines.slice(0, 5).map((r) => `${r.journal_no} ${r.label}`).join(', ')}` : 'every number traces to the transactions behind it',
+        detail: strayLines.length ? off(strayLines.slice(0, 5).map((r) => `${r.journal_no} ${r.label}`)) : `${num(size!.lines) - total((s) => s.entries.n)} lines from ${num(size!.splits).toLocaleString('en-US')} transaction splits`,
       },
       {
         name: 'Fees, tax and chargebacks rebuilt from the raw files',
-        ok: recomputed.every((r) => num(r.rf) === num(r.lf) && num(r.rc) === num(r.lc) && num(r.rr) === num(r.lr) && num(r.rb) === num(r.lb)),
-        detail: offBy(
-          recomputed
-            .filter((r) => num(r.rf) !== num(r.lf) || num(r.rc) !== num(r.lc) || num(r.rr) !== num(r.lr) || num(r.rb) !== num(r.lb))
-            .map((r) => `${r.source} fees ${usd(num(r.rf))}/${usd(num(r.lf))}, tax ${usd(num(r.rc))}/${usd(num(r.lc))}, refunded tax ${usd(num(r.rr))}/${usd(num(r.lr))}, chargebacks ${usd(num(r.rb))}/${usd(num(r.lb))}`),
-        ),
+        ok: badRec.length === 0,
+        detail: badRec.length
+          ? off(badRec.map((r) => `${r.source} fees ${usd(num(r.rf))}/${usd(num(r.lf))}, tax ${usd(num(r.rc))}/${usd(num(r.lc))}, refunded tax ${usd(num(r.rr))}/${usd(num(r.lr))}, chargebacks ${usd(num(r.rb))}/${usd(num(r.lb))}`))
+          : `fees ${usd(sumCol('rf'))}, tax collected ${usd(sumCol('rc'))}, tax refunded ${usd(sumCol('rr'))}, chargebacks ${usd(sumCol('rb'))}: same both ways`,
       },
       {
         name: 'Clearing balance fully explained',
         ok: sources.every((s) => s.clearing.unexplained === 0),
-        detail: offBy(sources.filter((s) => s.clearing.unexplained !== 0).map((s) => `${s.source} ${usd(s.clearing.unexplained)} unexplained`)),
+        detail: sources.some((s) => s.clearing.unexplained !== 0)
+          ? off(sources.filter((s) => s.clearing.unexplained !== 0).map((s) => `${s.source} ${usd(s.clearing.unexplained)} unexplained`))
+          : `${usd(total((s) => s.clearing.closing))} at month end = ${clearingParts.filter(([v]) => v).map(([v, what]) => `${usd(v)} ${what}`).join(' + ') || 'nothing in transit'}`,
       },
       {
         name: 'Sales tax reconciled to the order-date report',
         ok: sources.every((s) => s.tax.unexplained === 0),
-        detail: offBy(sources.filter((s) => s.tax.unexplained !== 0).map((s) => `${s.source} ${usd(s.tax.unexplained)} unexplained`)),
+        detail: sources.some((s) => s.tax.unexplained !== 0)
+          ? off(sources.filter((s) => s.tax.unexplained !== 0).map((s) => `${s.source} ${usd(s.tax.unexplained)} unexplained`))
+          : `${usd(total((s) => s.tax.reportBasis))} by order date, ${usd(total((s) => s.tax.booked))} booked; the ${usd(taxGap)} between is all in named buckets`,
       },
     ];
     return { period, start, end, checks, sources, deposits };

@@ -110,10 +110,10 @@ ${r.head ?? `<title>${esc(title)}</title>`}
     <thead><tr><th></th>${tie.sources.map((s) => `<th class="r">${esc(name.get(s.source)!)}</th>`).join('')}<th class="r">Total</th></tr></thead>
     <tbody>
       ${rollRow('Opening balance', tie, (s) => s.clearing.opening)}
-      ${rollRow('+ Payouts (entries)', tie, (s) => s.clearing.payouts)}
-      ${tie.sources.some((s) => s.clearing.returned) ? rollRow('− Failed payout returned', tie, (s) => s.clearing.returned) : ''}
-      ${rollRow('− Deposits', tie, (s) => -s.clearing.deposits)}
-      ${rollRow('= Closing balance', tie, (s) => s.clearing.closing, 'total')}
+      ${rollRow('Payouts (entries)', tie, (s) => s.clearing.payouts)}
+      ${tie.sources.some((s) => s.clearing.returned) ? rollRow('Failed payout returned', tie, (s) => s.clearing.returned) : ''}
+      ${rollRow('Deposits', tie, (s) => -s.clearing.deposits)}
+      ${rollRow('Closing balance', tie, (s) => s.clearing.closing, 'total')}
       <tr class="group"><td colspan="${tie.sources.length + 2}">Made of</td></tr>
       ${rollRow('Deposited after month end', tie, (s) => s.clearing.depositedAfter, 'sub')}
       ${rollRow('No deposit found', tie, (s) => s.clearing.noDeposit, 'sub')}
@@ -132,8 +132,8 @@ ${r.head ?? `<title>${esc(title)}</title>`}
     <thead><tr><th></th>${tie.sources.map((s) => `<th class="r">${esc(name.get(s.source)!)}</th>`).join('')}<th class="r">Total</th></tr></thead>
     <tbody>
       ${rollRow('Tax on orders this month', tie, (s) => s.tax.ordersTax)}
-      ${rollRow('− Tax refunded this month', tie, (s) => -s.tax.refundsTax)}
-      ${rollRow('= Order-date basis', tie, (s) => s.tax.reportBasis, 'total')}
+      ${rollRow('Tax refunded this month', tie, (s) => -s.tax.refundsTax)}
+      ${rollRow('Order-date basis', tie, (s) => s.tax.reportBasis, 'total')}
       <tr class="group"><td colspan="${tie.sources.length + 2}">Not booked from payouts</td></tr>
       ${gatewayRows(tie)}
       ${rollRow('Orders paid partly another way', tie, (s) => -s.tax.partlyOtherWay, 'sub')}
@@ -144,7 +144,7 @@ ${r.head ?? `<title>${esc(title)}</title>`}
       ${rollRow('Refunded this month, paid out next', tie, (s) => s.tax.refundPaidOutLater, 'sub')}
       ${rollRow('Refunded last month, paid out this', tie, (s) => -s.tax.refundedEarlier, 'sub')}
       ${tie.sources.some((s) => s.tax.refundEstimated) ? rollRow('Refund tax estimated from the order', tie, (s) => s.tax.refundEstimated, 'sub') : ''}
-      ${rollRow('= Booked from payouts', tie, (s) => s.tax.booked, 'total')}
+      ${rollRow('Booked from payouts', tie, (s) => s.tax.booked, 'total')}
       ${rollRow('Unexplained', tie, (s) => s.tax.unexplained, 'total')}
     </tbody>
   </table></div>
@@ -300,6 +300,7 @@ tr.held td{color:var(--bad)}
 tfoot td{font-weight:600;border-top:1px solid var(--line2);border-bottom:0}
 .tag{font:11.5px var(--mono);border:1px solid var(--line2);border-radius:5px;padding:1px 6px;color:var(--muted)}.tag.bad{color:var(--bad);border-color:rgba(248,113,113,.35)}
 .bad{color:var(--bad)}
+.table + .sub{margin-top:12px}
 .approval pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto}
 .approval p{color:var(--muted);margin:0 0 10px}
 footer{padding-top:40px;padding-bottom:48px;color:var(--soft);font-size:13px}
