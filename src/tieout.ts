@@ -254,7 +254,7 @@ export async function tieOut(books: Books, period: string, planDir: string): Pro
         `SELECT
            (SELECT coalesce(sum(amount), 0) FROM bank WHERE amount > 0 AND regexp_matches(description, $pattern, 'i') AND ${inP('date')}) AS credits,
            (SELECT coalesce(sum(deposit_amount), 0) FROM (SELECT DISTINCT b.id, m.deposit_amount FROM matches m JOIN bank b ON b.id = m.deposit_id
-              WHERE regexp_matches(b.description, $pattern, 'i') AND ${inP('m.deposit_date')})) AS applied`,
+              WHERE b.amount > 0 AND regexp_matches(b.description, $pattern, 'i') AND ${inP('m.deposit_date')})) AS applied`,
         { ...P, pattern },
       );
       deposits.push({ pattern, sources: books.sources.filter((s) => s.deposit_match === pattern).map((s) => s.id), credits: num(r!.credits), applied: num(r!.applied), unapplied: num(r!.credits) - num(r!.applied) });

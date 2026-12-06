@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadBooks, type Books } from '../src/config.js';
@@ -95,5 +95,45 @@ describe('coverage', () => {
     ws.statement.gaps = [{ from: '2026-11-09', to: '2026-11-15' }];
     expect(() => makePlan(ws, '2026-11')).toThrow("2026-11 isn't fully covered by the data: no statement file covers 2026-11-09 to 2026-11-15");
     expect(() => makePlan(ws, '2026-09')).not.toThrow();
+  });
+});
+
+describe('a withdrawal, end to end', () => {
+  // One store whose Nov 10 payout is negative (a refund outran that day's sales), taken from the bank as a debit.
+  it('matches it to the bank debit and ties out, with no deposit left unapplied', async () => {
+    const dir = tempDir();
+    const files: Record<string, string> = {
+      'bank.csv': 'Date,Description,Amount\n10/30/2026,RENT,-900.00\n11/04/2026,SHOPIFY TRANSFER,100.00\n11/11/2026,SHOPIFY DEBIT,-42.00\n11/18/2026,SHOPIFY TRANSFER,50.00\n12/04/2026,COFFEE,-5.00\n',
+      'data/shop/sync.json': '{"from":"2026-10-25","to":"2026-12-05"}',
+      'data/shop/payouts.csv': 'payout_id,date,status,amount\nP1,2026-11-03,paid,100.00\nP2,2026-11-10,paid,-42.00\nP3,2026-11-17,paid,50.00\n',
+      'data/shop/orders.csv': 'order_id,name,date,subtotal,discounts,shipping,tax,total,gateways\no1,#1001,2026-11-02,103.00,0.00,0.00,0.00,103.00,shopify_payments\no2,#1002,2026-11-16,52.00,0.00,0.00,0.00,52.00,shopify_payments\n',
+      'data/shop/refunds.csv': 'refund_id,order_id,date,amount,tax,shipping\nr1,o1,2026-11-09,42.00,0.00,0.00\n',
+      'data/shop/transactions.csv':
+        'txn_id,payout_id,type,date,amount,fee,net,order_id,refund_id,related_id,description\n' +
+        't1,P1,charge,2026-11-02,103.00,3.00,100.00,o1,,,\nt2,P2,refund,2026-11-09,-42.00,0.00,-42.00,o1,r1,,\nt3,P3,charge,2026-11-16,52.00,2.00,50.00,o2,,,\n',
+      'books.yml': `company: One Shop
+currency: USD
+data: data
+bank: { files: [bank.csv], csv: { date: Date, description: Description, amount: Amount } }
+accounts:
+  sales:       { qbo: Sales, xero: "200" }
+  discounts:   { qbo: "Sales:Discounts", xero: "205" }
+  shipping:    { qbo: Shipping Income, xero: "210" }
+  sales_tax:   { qbo: Sales Tax Collected, xero: SALESTAX }
+  refunds:     { qbo: "Sales:Refunds", xero: "206" }
+  fees:        { qbo: Merchant Fees, xero: "404" }
+  chargebacks: { qbo: Chargebacks, xero: "405" }
+  adjustments: { qbo: Processor Adjustments, xero: "406" }
+sources:
+  - { id: shop, name: Shop, kind: shopify_payments, code: SH, deposit_match: SHOPIFY, clearing: { qbo: "Clearing:Shopify", xero: CLR } }
+`,
+    };
+    mkdirSync(join(dir, 'data', 'shop'), { recursive: true });
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+    const { plan, tie } = await run(loadBooks(join(dir, 'books.yml')), '2026-11');
+    expect(plan.exceptions.filter((x) => x.severity !== 'info')).toEqual([]);
+    expect(plan.matches.find((m) => m.payouts.some((p) => p.id === 'P2'))).toMatchObject({ kind: 'exact', depositDate: '2026-11-11', depositAmount: -4200 });
+    expect(tie.checks.filter((c) => !c.ok)).toEqual([]);
+    expect(tie.deposits).toEqual([{ pattern: 'SHOPIFY', sources: ['shop'], credits: 15000, applied: 15000, unapplied: 0 }]);
   });
 });
