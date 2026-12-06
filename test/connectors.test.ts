@@ -101,6 +101,12 @@ describe('Shopify Payments connector', () => {
     const d = loadSource(dir, 'shop');
     expect(d.window).toEqual({ from: '2026-11-01', to: '2026-11-30' });
     expect(d.payouts).toHaveLength(2); // the same payouts read twice are kept once
+    // A sync that would leave days with no data between it and what's there is refused before it reads anything.
+    batches.length = 0;
+    await expect(syncShopify(source, dir, { since: '2026-12-10', until: '2026-12-31' }, api)).rejects.toThrow('would leave 2026-12-01 to 2026-12-09 with no data');
+    await expect(syncShopify(source, dir, { since: '2026-09-01', until: '2026-10-20' }, api)).rejects.toThrow('would leave 2026-10-21 to 2026-10-31 with no data');
+    expect(batches).toEqual([]);
+    expect(loadSource(dir, 'shop').window).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
 
   it('refuses mutations and explains missing scopes', async () => {

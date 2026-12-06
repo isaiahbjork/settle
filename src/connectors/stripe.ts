@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { Source } from '../config.js';
 import { localDate } from '../dates.js';
 import { mulDiv, toDecimal } from '../money.js';
-import { writeSource } from './files.js';
+import { checkContiguous, writeSource } from './files.js';
 
 export const STRIPE_API_VERSION = '2025-03-31.basil';
 
@@ -137,6 +137,7 @@ export function mapInvoice(inv: StripeInvoice, timeZone = 'UTC'): Record<string,
 }
 
 export async function syncStripe(source: Source, dir: string, window: { since: string; until: string }, get?: StripeGet): Promise<{ payouts: number; txns: number; orders: number }> {
+  checkContiguous(dir, source.id, { from: window.since, to: window.until });
   get ??= stripeApi({ key: process.env.STRIPE_API_KEY ?? '' });
   const tz = source.timezone;
   const range = (field: string, from: string, to: string) => ({ [`${field}[gte]`]: unix(from), [`${field}[lt]`]: String(Number(unix(to)) + 86_400) });

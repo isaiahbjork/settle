@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { Source } from '../config.js';
 import { localDate } from '../dates.js';
 import { toCents, toDecimal } from '../money.js';
-import { writeSource } from './files.js';
+import { checkContiguous, writeSource } from './files.js';
 
 export const SHOPIFY_API_VERSION = '2026-10';
 
@@ -303,6 +303,7 @@ async function* pages<T>(api: GraphQL, query: string, field: string, node: z.Zod
 }
 
 export async function syncShopify(source: Source, dir: string, window: { since: string; until: string }, api?: GraphQL): Promise<{ payouts: number; txns: number; orders: number }> {
+  checkContiguous(dir, source.id, { from: window.since, to: window.until });
   if (!api) {
     if (!source.shop) throw new ShopifyError(`books.yml: source ${source.id} needs shop: <store>.myshopify.com to sync.`);
     const env = `SHOPIFY_TOKEN_${source.id.toUpperCase().replaceAll('-', '_')}`;

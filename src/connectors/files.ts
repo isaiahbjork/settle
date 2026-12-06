@@ -6,15 +6,40 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { addDays } from '../dates.js';
 import { readRecords, toCsv } from '../io/csv.js';
 import { COLUMNS } from '../model.js';
 
 const KEYS = { payouts: 'payout_id', transactions: 'txn_id', orders: 'order_id', refunds: 'refund_id' } as const;
 
-export function writeSource(dir: string, window: { from: string; to: string }, rows: { [K in keyof typeof KEYS]: Record<string, string>[] }): void {
-  // The window grows to cover every sync so far (syncs are expected to be contiguous).
+type Window = { from: string; to: string };
+
+function syncedWindow(dir: string): Window | null {
+  const file = join(dir, 'sync.json');
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Window) : null;
+}
+
+/**
+ * sync.json holds one from-to window, which `plan` trusts as covered. So a new
+ * sync has to overlap or touch what's there: one that leaves days out between
+ * would make those days look covered. Connectors call this before reading
+ * anything.
+ */
+export function checkContiguous(dir: string, id: string, window: Window): void {
+  const prior = syncedWindow(dir);
+  if (!prior) return;
+  const gap = window.from > addDays(prior.to, 1) ? { from: addDays(prior.to, 1), to: addDays(window.from, -1) } : window.to < addDays(prior.from, -1) ? { from: addDays(window.to, 1), to: addDays(prior.from, -1) } : null;
+  if (gap) {
+    throw new Error(
+      `${id} has data from ${prior.from} to ${prior.to}. Reading ${window.from} to ${window.to} would leave ${gap.from} to ${gap.to} with no data, and months in it would look covered. Sync a range that overlaps or touches what's there.`,
+    );
+  }
+}
+
+export function writeSource(dir: string, window: Window, rows: { [K in keyof typeof KEYS]: Record<string, string>[] }): void {
+  // The window grows to cover every sync so far (contiguous: see checkContiguous).
   const windowFile = join(dir, 'sync.json');
-  const prior = existsSync(windowFile) ? (JSON.parse(readFileSync(windowFile, 'utf8')) as { from: string; to: string }) : window;
+  const prior = syncedWindow(dir) ?? window;
   const from = prior.from < window.from ? prior.from : window.from;
   const to = prior.to > window.to ? prior.to : window.to;
   writeFileSync(windowFile, JSON.stringify({ from, to }) + '\n');
