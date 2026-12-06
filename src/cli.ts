@@ -6,8 +6,10 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadBooks, type Books } from './config.js';
+import { addDays, isIsoDate } from './dates.js';
 import { EXCEPTION_KINDS } from './exceptions.js';
 import { exportPlan, approve, readApproval } from './export/run.js';
 import type { Target } from './export/formats.js';
@@ -103,13 +105,13 @@ async function main(argv: string[]): Promise<number> {
       if (target !== 'qbo' && target !== 'xero') throw new Error('--to must be qbo or xero');
       const { plan } = makePlan(loadWorkspace(books), p);
       const dir = outDir(p);
-      const r = exportPlan(books, plan, dir, target, { ledger: join(dirname(dir), 'exported.jsonl') });
+      const r = exportPlan(books, plan, dir, target, { ledger: books.ledgerFile });
       const lines = r.exported.reduce((a, e) => a + e.lines.length, 0);
       if (r.files.length) {
         console.log(`Wrote ${r.exported.length} entries (${lines} lines) for ${target === 'qbo' ? 'QuickBooks Online' : 'Xero'}:`);
         for (const f of r.files) console.log(`  ${rel(f)}`);
       } else console.log('Nothing new to export.');
-      if (r.alreadyExported.length) console.log(`Skipped ${r.alreadyExported.length} entries already exported (out/exported.jsonl).`);
+      if (r.alreadyExported.length) console.log(`Skipped ${r.alreadyExported.length} entries already exported (${rel(books.ledgerFile)}).`);
       if (r.held.length) console.log(`Held back ${r.held.length}: ${r.held.map((e) => e.journalNo).join(', ')} (see the plan's exceptions).`);
       for (const c of r.changedSinceExport) {
         console.log(`CHANGED: ${c.entry.journalNo} differs from what was exported in ${c.exportedIn} on ${c.at.slice(0, 10)}. Not re-exported; post a correcting entry by hand.`);
@@ -133,14 +135,17 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'sync': {
       const which = positionals[0];
-      if (!values.since) throw new Error('sync needs --since (a date like 2026-09-01)');
+      if (!values.since || !isIsoDate(values.since)) throw new Error('sync needs --since (a date like 2026-09-01)');
       const until = values.until ?? new Date().toISOString().slice(0, 10);
+      // A week early, so payouts still in transit on the first day are in the data and their deposits match.
+      const from = addDays(values.since, -7);
+      console.log(`Reading ${from} to ${until} (a week before --since, for payouts in transit on ${values.since}).`);
       const sources = books.sources.filter((s) => (which === 'shopify' ? s.kind === 'shopify_payments' : which === 'stripe' ? s.kind === 'stripe' : false) && (!values.source || s.id === values.source));
       if (!sources.length) throw new Error(`No ${which ?? '?'} sources in books.yml${values.source ? ` with id ${values.source}` : ''}. Use: settle sync shopify|stripe`);
       for (const s of sources) {
         const dir = join(books.dataDir, s.id);
         mkdirSync(dir, { recursive: true });
-        const n = which === 'shopify' ? await syncShopify(s, dir, { since: values.since, until }) : await syncStripe(s, dir, { since: values.since, until });
+        const n = which === 'shopify' ? await syncShopify(s, dir, { since: from, until }) : await syncStripe(s, dir, { since: from, until });
         console.log(`${s.id}: ${n.payouts} payouts, ${n.txns} transactions, ${n.orders} orders -> ${rel(dir)}`);
       }
       return 0;
@@ -152,7 +157,7 @@ async function main(argv: string[]): Promise<number> {
 }
 
 function sample(): number {
-  const root = resolve(dirname(new URL(import.meta.url).pathname), '..', 'data', 'sample');
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'sample');
   for (const [file, text] of sampleFiles()) {
     const path = join(root, file);
     mkdirSync(dirname(path), { recursive: true });
@@ -166,7 +171,7 @@ const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.
 const lpad = (s: string, n: number) => (s.length >= n ? s : ' '.repeat(n - s.length) + s);
 
 function printPlan(books: Books, plan: Plan, dir: string): void {
-  console.log(`${plan.company}, ${plan.period}: ${plan.entries.length} payouts -> ${plan.entries.length} journal entries`);
+  console.log(`${plan.company}, ${plan.period}: ${plan.entries.length} payouts from ${books.sources.length} accounts, one journal entry each`);
   console.log('');
   console.log(`  ${pad('source', 24)}${lpad('payouts', 8)}${lpad('net', 15)}${lpad('sales', 15)}${lpad('fees', 12)}${lpad('held', 6)}`);
   for (const s of books.sources) {

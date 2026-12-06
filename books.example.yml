@@ -15,12 +15,13 @@ bank:
   window: 3
 
 chart_of_accounts: bank/account-list.csv # QuickBooks: Reports > Account List > Export to CSV
+ledger: exported.jsonl                   # every exported entry; commit it with books.yml so nothing is exported twice
 
 accounts:
   sales:       { qbo: "Sales",                  xero: "200" }
   discounts:   { qbo: "Sales:Discounts",        xero: "205" }
   shipping:    { qbo: "Shipping Income",        xero: "210" }
-  sales_tax:   { qbo: "Sales Tax Payable",      xero: "820" }
+  sales_tax:   { qbo: "Sales Tax Collected - Online", xero: "SALESTAX" }   # its own liability account, not the one automated sales tax manages
   refunds:     { qbo: "Sales:Refunds",          xero: "206" }
   fees:        { qbo: "Merchant Fees",          xero: "404" }
   chargebacks: { qbo: "Chargebacks",            xero: "405" }
@@ -34,14 +35,14 @@ sources:
     shop: my-store.myshopify.com
     timezone: America/New_York           # the store's timezone (Settings > General)
     deposit_match: "SHOPIFY"
-    clearing: { qbo: "Payment Processor Clearing:Shopify Payments", xero: "610" }
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments", xero: "CLRSHOP" }
 
   - id: subscriptions                    # key in the environment as STRIPE_API_KEY
     name: Subscriptions
     kind: stripe
     code: SUB
     deposit_match: "STRIPE"
-    clearing: { qbo: "Payment Processor Clearing:Stripe", xero: "611" }
+    clearing: { qbo: "Payment Processor Clearing:Stripe", xero: "CLRSTRIPE" }
 
 export:
   qbo:  { date_format: MM/DD/YYYY }

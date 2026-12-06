@@ -11,14 +11,17 @@ bank:
   window: 3                            # a payout may land up to 3 business days either side of its date
 
 chart_of_accounts: data/sample/books/account-list.csv   # QuickBooks: Reports > Account List > Export to CSV
+ledger: out/exported.jsonl             # what has been exported; for real books keep it beside books.yml and commit it
 
 # Where each part of a payout goes. QuickBooks needs the full account name
-# ("Parent:Child"); Xero needs the account code.
+# ("Parent:Child"); Xero needs the account code. Sales tax gets a liability account of
+# its own: QuickBooks' automated sales tax manages "Sales Tax Payable" itself, and Xero's
+# default Sales Tax account is a system account.
 accounts:
   sales:       { qbo: "Sales",                  xero: "200" }
   discounts:   { qbo: "Sales:Discounts",        xero: "205" }
   shipping:    { qbo: "Shipping Income",        xero: "210" }
-  sales_tax:   { qbo: "Sales Tax Payable",      xero: "820" }
+  sales_tax:   { qbo: "Sales Tax Collected - Online", xero: "SALESTAX" }
   refunds:     { qbo: "Sales:Refunds",          xero: "206" }
   fees:        { qbo: "Merchant Fees",          xero: "404" }
   chargebacks: { qbo: "Chargebacks",            xero: "405" }
@@ -31,7 +34,7 @@ sources:
     code: HW
     timezone: America/New_York
     deposit_match: "SHOPIFY"
-    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Hearthwood", xero: "611" }
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Hearthwood", xero: "CLRHW" }
     class: Hearthwood Coffee
 
   - id: dew-theory
@@ -40,7 +43,7 @@ sources:
     code: DT
     timezone: America/Los_Angeles
     deposit_match: "SHOPIFY"
-    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Dew Theory", xero: "612" }
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Dew Theory", xero: "CLRDT" }
     class: Dew Theory
 
   - id: tangent-tonic
@@ -49,7 +52,7 @@ sources:
     code: TT
     timezone: America/Chicago
     deposit_match: "SHOPIFY"
-    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Tangent Tonic", xero: "613" }
+    clearing: { qbo: "Payment Processor Clearing:Shopify Payments - Tangent Tonic", xero: "CLRTT" }
     class: Tangent Tonic
 
   - id: hearthwood-club
@@ -58,7 +61,7 @@ sources:
     code: HCC
     timezone: America/New_York
     deposit_match: "STRIPE"
-    clearing: { qbo: "Payment Processor Clearing:Stripe - Coffee Club", xero: "614" }
+    clearing: { qbo: "Payment Processor Clearing:Stripe - Coffee Club", xero: "CLRHC" }
     class: Hearthwood Coffee
 
 export:

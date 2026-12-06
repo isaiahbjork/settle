@@ -29,7 +29,7 @@ describe('settle, end to end', () => {
     const { dir, settle } = setup();
     const plan = await settle('plan', '--period', '2026-11');
     expect(plan.code).toBe(0);
-    expect(plan.out).toContain('76 payouts -> 76 journal entries');
+    expect(plan.out).toContain('76 payouts from 4 accounts, one journal entry each');
     expect(plan.out).toContain('Needs a person (3)');
     const hash = /--hash ([0-9a-f]{12})/.exec(plan.out)![1]!;
 
@@ -51,6 +51,13 @@ describe('settle, end to end', () => {
     expect(tie.code).toBe(0);
     expect(tie.out).not.toContain('FAIL');
     expect(readFileSync(join(dir, 'out', '2026-11', 'report.html'), 'utf8')).toContain('tie out to the cent');
+  });
+
+  it("refuses a month the data doesn't cover", async () => {
+    const { settle } = setup();
+    const r = await settle('tieout', '--period', '2026-12');
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("2026-12 isn't fully covered by the data: hearthwood has data from 2026-09-01 to 2026-11-30");
   });
 
   it('says what is wrong with a bad books.yml', async () => {
