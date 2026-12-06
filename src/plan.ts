@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Books, Source } from './config.js';
-import { monthRange } from './dates.js';
+import { addDays, monthRange } from './dates.js';
 import { sortExceptions, type SettleException } from './exceptions.js';
 import { loadStatements, type Statement } from './io/bank.js';
 import { checkMapping, loadChart } from './io/coa.js';
@@ -22,7 +22,7 @@ import { toCsv } from './io/csv.js';
 import { buildEntries, type Entry, type Split } from './ledger/split.js';
 import { matchDeposits, type Match, type MatchResult } from './match/deposits.js';
 import { loadSource, type Payout, type SourceData, type Txn } from './model.js';
-import { toDecimal } from './money.js';
+import { formatUsd, toDecimal } from './money.js';
 
 export interface Workspace {
   books: Books;
@@ -59,7 +59,34 @@ export interface PlanRun {
   all: { entries: Entry[]; match: MatchResult };
 }
 
+/** The dates each source's data and the bank statement cover. */
+export function coverage(ws: Workspace): { sources: { id: string; from: string; to: string }[]; statement: { start: string; end: string } } {
+  const sources = ws.books.sources.map((s) => {
+    const d = ws.data.get(s.id)!;
+    if (d.window) return { id: s.id, ...d.window };
+    // No sync.json (files made by hand): the first and last day with any activity.
+    const dates = [...d.txns.map((t) => t.date), ...[...d.orders.values()].map((o) => o.date)].sort();
+    return { id: s.id, from: dates[0] ?? '', to: dates[dates.length - 1] ?? '' };
+  });
+  return { sources, statement: { start: ws.statement.start, end: ws.statement.end } };
+}
+
+/**
+ * A month can only be planned and tied out if every source's orders and
+ * transactions, and the bank statement, cover all of it. Otherwise the checks
+ * would pass on missing data.
+ */
+export function checkCovered(ws: Workspace, period: string): void {
+  const { start, end } = monthRange(period);
+  const last = addDays(end, -1);
+  const cov = coverage(ws);
+  const gaps = cov.sources.filter((s) => !s.from || s.from > start || s.to < last).map((s) => (s.from ? `${s.id} has data from ${s.from} to ${s.to}` : `${s.id} has no data`));
+  if (cov.statement.start > start || cov.statement.end < last) gaps.push(`the bank statement runs ${cov.statement.start} to ${cov.statement.end}`);
+  if (gaps.length) throw new Error(`${period} isn't fully covered by the data: ${gaps.join('; ')}. Sync (and download the statement) through ${last} first.`);
+}
+
 export function makePlan(ws: Workspace, period: string): PlanRun {
+  checkCovered(ws, period);
   const { start, end } = monthRange(period);
   const inPeriod = (d: string) => d >= start && d < end;
   const { books } = ws;
@@ -99,8 +126,8 @@ export function makePlan(ws: Workspace, period: string): PlanRun {
         date: e.date,
         amount: p.amount,
         message: m
-          ? `Payout ${e.payoutId} for ${toUsd(p.amount)} on ${e.date} reached the bank on ${m.depositDate}, after month end.`
-          : `Payout ${e.payoutId} for ${toUsd(p.amount)} on ${e.date} hasn't reached the bank by the statement's last day (${ws.statement.end}); it's within its window.`,
+          ? `Payout ${e.payoutId} for ${formatUsd(p.amount)} on ${e.date} reached the bank on ${m.depositDate}, after month end.`
+          : `Payout ${e.payoutId} for ${formatUsd(p.amount)} on ${e.date} hasn't reached the bank by the statement's last day (${ws.statement.end}); it's within its window.`,
         action: 'Nothing. It sits in the clearing account at month end and clears next month.',
       });
     }
@@ -110,7 +137,7 @@ export function makePlan(ws: Workspace, period: string): PlanRun {
   const plan: Plan = {
     period,
     company: books.company,
-    hash: hashEntries(periodEntries),
+    hash: hashEntries(periodEntries, books),
     statement: { start: ws.statement.start, end: ws.statement.end, lines: ws.statement.lines.length },
     entries: periodEntries,
     exceptions: sortExceptions(periodExceptions),
@@ -120,21 +147,31 @@ export function makePlan(ws: Workspace, period: string): PlanRun {
   return { plan, splits: new Map(periodEntries.map((e) => [e.journalNo, splits.get(e.journalNo)!])), all: { entries, match } };
 }
 
-const toUsd = (c: number) => `$${toDecimal(c).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 
-/** The approval covers exactly this: every entry's number, date, hold state and lines. */
-export function hashEntries(entries: Entry[]): string {
-  const canonical = entries.map((e) => ({
-    j: e.journalNo,
-    d: e.date,
-    h: e.held,
-    l: e.lines.map((l) => [l.account.qbo, l.account.xero ?? '', l.amount, l.description]),
-  }));
+/**
+ * The approval covers everything that ends up in an import file: each entry's
+ * number, date, memo, hold state and lines, each source's class, and the export
+ * settings (date formats, Xero tax rate). Change any of them and the plan must
+ * be approved again.
+ */
+export function hashEntries(entries: Entry[], books: Books): string {
+  const canonical = {
+    export: books.export,
+    classes: Object.fromEntries(books.sources.map((s) => [s.id, s.class ?? ''])),
+    entries: entries.map((e) => ({
+      j: e.journalNo,
+      s: e.source,
+      d: e.date,
+      m: e.memo,
+      h: e.held,
+      l: e.lines.map((l) => [l.account.qbo, l.account.xero ?? '', l.amount, l.description]),
+    })),
+  };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
-export function entryHash(e: Entry): string {
-  return hashEntries([e]).slice(0, 16);
+export function entryHash(e: Entry, books: Books): string {
+  return hashEntries([e], books).slice(0, 16);
 }
 
 export function planDir(books: Books, period: string, out?: string): string {

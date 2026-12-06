@@ -110,7 +110,7 @@ export function exportPlan(books: Books, plan: Plan, dir: string, target: Target
     }
     const prior = done.get(e.journalNo);
     if (!prior) todo.push(e);
-    else if (prior.entryHash === entryHash(e)) result.alreadyExported.push(e);
+    else if (prior.entryHash === entryHash(e, books)) result.alreadyExported.push(e);
     else result.changedSinceExport.push({ entry: e, exportedIn: prior.file, at: prior.at });
   }
   if (!todo.length) return result;
@@ -125,7 +125,7 @@ export function exportPlan(books: Books, plan: Plan, dir: string, target: Target
     writeFileSync(file, render(target, books, part));
     result.files.push(file);
     for (const e of part) {
-      const line: LedgerLine = { target, journalNo: e.journalNo, source: e.source, payoutId: e.payoutId, period: plan.period, entryHash: entryHash(e), file: name, at };
+      const line: LedgerLine = { target, journalNo: e.journalNo, source: e.source, payoutId: e.payoutId, period: plan.period, entryHash: entryHash(e, books), file: name, at };
       appendFileSync(opts.ledger, JSON.stringify(line) + '\n');
     }
     result.exported.push(...part);

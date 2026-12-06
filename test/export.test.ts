@@ -18,7 +18,7 @@ const entry = (no: string, lines: [string, number][], held = false): Entry => ({
   held,
   lines: lines.map(([label, amount], i) => ({ label: label as never, category: i === 0 ? 'clearing' : 'sales', account: i === 0 ? A('Clearing:Shopify', '611') : A('Sales', '200'), amount, description: label, txns: [] })),
 });
-const plan = (entries: Entry[]): Plan => ({ period: '2026-11', company: 'Test Co', hash: hashEntries(entries), statement: { start: '', end: '', lines: 0 }, entries, exceptions: [], matches: [], sources: [] });
+const plan = (entries: Entry[], bk = b): Plan => ({ period: '2026-11', company: 'Test Co', hash: hashEntries(entries, bk), statement: { start: '', end: '', lines: 0 }, entries, exceptions: [], matches: [], sources: [] });
 
 describe('import files', () => {
   const e1 = entry('HW-1', [['Payout', 1000], ['Sales', -1000]]);
@@ -77,6 +77,15 @@ describe('approve and export', () => {
     const changed = plan([entry('HW-1', [['Payout', 1001], ['Sales', -1001]])]);
     expect(() => exportPlan(b, changed, dir, 'qbo', { ledger: join(dir, 'x.jsonl') })).toThrow('The plan changed after Dana approved it');
     expect(existsSync(join(dir, 'x.jsonl'))).toBe(false);
+  });
+
+  it('needs a new approval when anything in the import file would change, not just the amounts', () => {
+    const e = [entry('HW-1', [['Payout', 1000], ['Sales', -1000]])];
+    const withClass = { ...b, sources: b.sources.map((s) => ({ ...s, class: 'Retail' })) };
+    const usDates = plan(e).hash;
+    expect(plan(e, withClass).hash).not.toBe(usDates);
+    expect(plan(e, { ...b, export: { ...b.export, qbo: { date_format: 'DD/MM/YYYY' } } }).hash).not.toBe(usDates);
+    expect(plan([{ ...e[0]!, memo: 'other' }]).hash).not.toBe(usDates);
   });
 
   it("reports an entry that changed after it was exported instead of sending it again", () => {
